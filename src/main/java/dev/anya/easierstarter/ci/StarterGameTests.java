@@ -39,6 +39,7 @@ import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.server.players.ServerOpListEntry;
 import net.minecraft.world.level.GameType;
 import net.neoforged.neoforge.event.RegisterGameTestsEvent;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -347,12 +348,16 @@ public final class StarterGameTests {
 
         private void verifyAdminPreview() throws Exception {
             MockClient nonAdmin = client(false);
-            check(service.preview(nonAdmin.player.createCommandSourceStack().withPermission(0)) == 0, "Non-operator preview denied");
+            check(!nonAdmin.player.hasPermissions(2) && !nonAdmin.player.createCommandSourceStack().hasPermission(2),
+                    "Non-operator fixture has no level-two player or command-source permission");
+            check(service.preview(nonAdmin.player.createCommandSourceStack()) == 0, "Non-operator preview denied");
             check(service.sessions().get(nonAdmin.player.getUUID()) == null, "Denied preview creates no session");
-            check(service.reload(nonAdmin.player.createCommandSourceStack().withPermission(0)) == 0, "Non-operator reload denied");
+            check(service.reload(nonAdmin.player.createCommandSourceStack()) == 0, "Non-operator reload denied");
 
             for (boolean alreadyPicked : List.of(false, true)) {
                 MockClient admin = client(true);
+                check(admin.player.hasPermissions(2) && admin.player.createCommandSourceStack().hasPermission(2),
+                        "Operator fixture has real level-two player and command-source permission");
                 var data = CobblemonAdapter.playerData(admin.player);
                 if (alreadyPicked) {
                     Pokemon old = CobblemonAdapter.parse("Eevee level=25").create(admin.player);
@@ -602,7 +607,13 @@ public final class StarterGameTests {
             NetworkRegistry.configureMockConnection(connection);
             server.getPlayerList().placeNewPlayer(connection, player, cookie);
             player.setGameMode(GameType.SURVIVAL);
-            if (admin) server.getPlayerList().op(player.getGameProfile());
+            if (admin) {
+                // Vanilla 1.21.1 GameTestServer returns zero for its default op
+                // level, which PlayerList.op() would copy. Use a real level-two
+                // entry so both command and subsequent packet checks see it.
+                server.getPlayerList().getOps().add(new ServerOpListEntry(player.getGameProfile(), 2, false));
+                server.getPlayerList().sendPlayerPermissionLevel(player);
+            }
             capture();
         }
 

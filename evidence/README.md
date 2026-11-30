@@ -1,6 +1,6 @@
 # Source and verification evidence
 
-This document describes the preserved inputs and the hosted checks implemented in this branch. **The current hosted run is still being evaluated; no passing end-to-end result is asserted here.** The exact run's JSON/XML reports, source commit and artifact fingerprint establish what passed. A check listed below is implemented coverage, not evidence that it has completed successfully.
+This document describes the preserved inputs and the hosted checks implemented in this branch. The exact run's JSON/XML reports, source commit and artifact fingerprint establish what passed. A check listed below is implemented coverage, not evidence that it completed successfully in every run. Use the successful run and fingerprint delivered with the test JAR.
 
 ## Preserved source
 
@@ -78,6 +78,8 @@ The workflow requires `runs/gameTestServer/easierstarter-runtime-evidence.json`,
 
 [hosted_client.py](../scripts/hosted_client.py) starts a disposable dedicated server and an actual modded Minecraft client under Xvfb with Mesa software OpenGL. This path uses NeoForge payload registration, real serialization and loopback TCP. It uses a synthetic three-region roster assembled from the preserved source properties; the last entry is Alolan Vulpix for 15/16 entries and Hisuian Zorua for 20 entries.
 
+For these launches, the script removes the loose main classes/resources and supplies the unchanged distributable JAR plus a directory containing only excluded CI helpers. Both runtimes verify the primary mod-file path, its SHA-256, the production entry-point resource, and the absence of loose production outputs. The launcher hashes the JAR before and after the run. This tests the packaged artifact through a NeoForge development launcher; it is not a production-installer launch or an Unyielding instance installation.
+
 | Requested entries | Requested GUI scales | Physical window |
 | --- | --- | --- |
 | 15, 16, 20 | 1, 2, 3 | 1280×720 |
@@ -86,7 +88,7 @@ The workflow requires `runs/gameTestServer/easierstarter-runtime-evidence.json`,
 
 These are **13 requested cases**. The probe checks that the requested scale actually took effect, scrolls to the final row, calls the real screen's mouse handlers at the visible card center, waits for the server's inspection response and model render frames, and saves a screenshot. A click below the visible grid must return no entry. It also checks interception of the original Cobblemon starter screen.
 
-After the final case, the probe sends a stale inspection token and requires rejection, reinspects the choice, clicks the actual confirmation buttons, and requires one success response. Two replayed confirmations and a new picker-open request after the pick must be rejected. A separate server observer checks the player's actual party and receipt on disconnect: exactly one Hisuian Zorua at level 10, with a matching starter UUID and committed receipt.
+After the final case, the probe sends a stale inspection token and requires rejection, reinspects the choice, clicks the actual confirmation buttons, and requires one success response and one synchronized client-party Pokémon. Two replayed confirmations and a new picker-open request after the pick must be rejected. A separate server observer checks the player's actual party and receipt on disconnect: exactly one Hisuian Zorua at level 10, with a matching starter UUID and committed receipt. The launcher requires the client and server to report the same Pokémon UUID and waits for the disconnect evidence before stopping the server.
 
 This is automated input into a real rendered client, not physical mouse/keyboard operation by a person. Only the final 20-entry case grants through this TCP path; all 13 cases exercise preview/selection, and the server GameTests separately grant the last entry of 15/16/20-entry regions. This probe does not reconnect the real client after its grant; simulated reconnect and durable receipt checks are in the other layers.
 
@@ -100,6 +102,7 @@ This is automated input into a real rendered client, not physical mouse/keyboard
 | `build/test-results/test/` and `build/reports/tests/test/` | JUnit XML and HTML results for that commit |
 | `runs/gameTestServer/easierstarter-runtime-evidence.json` | Actual-server/simulated-player result, assertion total and explicit checks |
 | `runs/client/ci-client/result.json` and adjacent PNG files | Rendered-client result, requested/completed case counts, effective dimensions/scales, inspected IDs/forms, messages and screenshots |
+| `runs/client/ci-client/packaged-artifact-inputs.json` | Exact JAR before/after hashes, isolated CI helper hashes, launch inputs and runtime identity checks |
 | `runs/server/client-network-server-evidence.json` | Independent party/receipt verification for the real TCP client |
 | `build/client-probe-*.log`, runtime logs and crash reports | Diagnostics; inspect these when a required result is absent or failed |
 

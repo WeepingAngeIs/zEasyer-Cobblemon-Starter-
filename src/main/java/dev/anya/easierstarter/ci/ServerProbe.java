@@ -24,6 +24,7 @@ public final class ServerProbe {
         if (!(event.getEntity() instanceof ServerPlayer player) || !"EasierCIBot".equals(player.getGameProfile().getName())) return;
         Map<String, Object> result = new LinkedHashMap<>();
         try {
+            result.put("packagedArtifact", PackagedArtifactEvidence.verify());
             var data = CobblemonAdapter.playerData(player);
             var party = Cobblemon.INSTANCE.getStorage().getParty(player);
             int count = 0;

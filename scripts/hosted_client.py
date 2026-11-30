@@ -1,22 +1,182 @@
 """Run the actual client and server only on the authorized ephemeral GitHub runner."""
+import hashlib
 import json
 import os
 import pathlib
+import shlex
+import shutil
 import signal
 import subprocess
 import time
+import zipfile
 
 if os.environ.get("GITHUB_ACTIONS") != "true":
     raise SystemExit("This verification is restricted to hosted GitHub Actions.")
 
-root = pathlib.Path.cwd()
+root = pathlib.Path.cwd().resolve()
 server_dir = root / "runs/server"
 client_dir = root / "runs/client"
 server_dir.mkdir(parents=True, exist_ok=True)
 client_dir.mkdir(parents=True, exist_ok=True)
+client_evidence_dir = client_dir / "ci-client"
+client_evidence_dir.mkdir(parents=True, exist_ok=True)
+
+
+def sha256(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def generated_launch(path):
+    """Read the known MDG 2.0.149 Unix format without executing generated shell text."""
+    environment = {}
+    command = None
+    working_directory = None
+    for raw_line in path.read_text().splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            tokens = shlex.split(line)
+            require(len(tokens) == 2 and "=" in tokens[1], f"Unknown MDG export format in {path}")
+            name, value = tokens[1].split("=", 1)
+            environment[name] = value
+            continue
+        lexer = shlex.shlex(line, posix=True, punctuation_chars="();")
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        tokens = list(lexer)
+        require(command is None and len(tokens) == 12 and tokens[:2] == ["(", "cd"]
+                and tokens[3:5] == [";", "exec"] and tokens[-1] == ")",
+                f"Unknown MDG launch format in {path}")
+        working_directory = pathlib.Path(tokens[2]).resolve()
+        command = tokens[5:-1]
+    require(command is not None and len(command) == 6, f"No MDG Java launch in {path}")
+    require(command[4] == "net.neoforged.devlaunch.Main"
+            and command[3].startswith("-Dfml.modFolders=")
+            and all(command[index].startswith("@") for index in (1, 2, 5)),
+            f"Unexpected MDG Java argument structure in {path}")
+    groups = []
+    for part in command[3].split("=", 1)[1].split(os.pathsep):
+        require("%%" in part, f"Ungrouped MDG mod path in {path}")
+        name, location = part.split("%%", 1)
+        groups.append((name, pathlib.Path(location).resolve()))
+    own_paths = [location for name, location in groups if name == "easierstarter"]
+    require(own_paths, f"No easierstarter mod group in {path}")
+    return {"source": path, "environment": environment, "command": command,
+            "working_directory": working_directory, "groups": groups, "own_paths": own_paths}
+
+
+def java_arg(value):
+    """Quote one Java @argument-file token using the launcher's double-quote rules."""
+    require("\n" not in value and "\r" not in value, "Newline in a launch argument")
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def packaged_launch(parsed, role, artifact, expected_hash, probe_root, all_loose_paths):
+    command = list(parsed["command"])
+    classpath_source = pathlib.Path(command[1][1:])
+    classpath_tokens = shlex.split(classpath_source.read_text(), comments=True)
+    require(len(classpath_tokens) == 2 and classpath_tokens[0] == "-classpath",
+            f"Unknown MDG classpath argument-file format: {classpath_source}")
+    original_classpath = [pathlib.Path(part).resolve() for part in classpath_tokens[1].split(os.pathsep)]
+    require(all(path in original_classpath for path in parsed["own_paths"]),
+            f"An original {role} mod output is absent from its runtime classpath")
+    runtime_classpath = [path for path in original_classpath
+                         if path not in all_loose_paths and path not in (artifact, probe_root)]
+    runtime_classpath.extend((artifact, probe_root))
+    require(not any(path in all_loose_paths for path in runtime_classpath), "Loose production output retained")
+    # VM/program argument files must not contain a second, unhandled reference to loose mod output.
+    # The 2.0.149 generated format stores these outputs only in the classpath and mod group.
+    for index in (2, 5):
+        content = pathlib.Path(command[index][1:]).read_text()
+        require(not any(str(path) in content for path in all_loose_paths),
+                f"Unexpected loose mod output in {role} auxiliary arguments")
+    launch_dir = root / "build/packaged-client-probe"
+    launch_dir.mkdir(parents=True, exist_ok=True)
+    classpath_file = launch_dir / f"{role}-classpath.args"
+    classpath_file.write_text("-classpath\n" + java_arg(os.pathsep.join(map(str, runtime_classpath))) + "\n")
+    command[1] = "@" + str(classpath_file)
+    groups = [(name, location) for name, location in parsed["groups"] if name != "easierstarter"]
+    groups.extend((("easierstarter", artifact), ("easierstarter", probe_root)))
+    mod_folders = os.pathsep.join(name + "%%" + str(location) for name, location in groups)
+    command[3] = "-Dfml.modFolders=" + mod_folders
+    command[4:4] = ["-Deasierstarter.ci.artifact=" + str(artifact),
+                    "-Deasierstarter.ci.artifactSha256=" + expected_hash,
+                    "-Deasierstarter.ci.probeRoot=" + str(probe_root),
+                    "-Deasierstarter.ci.excludedRoots=" + os.pathsep.join(map(str, sorted(all_loose_paths)))]
+    environment = dict(parsed["environment"])
+    environment.pop("MOD_CLASSES", None)
+    require(not any(str(path) in value for path in all_loose_paths for value in environment.values()),
+            f"Unhandled loose mod output in {role} launch environment")
+    script = launch_dir / f"run-{role}-packaged.sh"
+    lines = ["#!/usr/bin/env bash", "set -euo pipefail", "unset MOD_CLASSES"]
+    lines.extend("export " + shlex.quote(name + "=" + value) for name, value in environment.items())
+    lines.extend(("cd " + shlex.quote(str(parsed["working_directory"])),
+                  "exec " + " ".join(map(shlex.quote, command))))
+    script.write_text("\n".join(lines) + "\n")
+    return script, {"generatedScript": str(parsed["source"]), "packagedScript": str(script),
+                    "removedLooseOutputs": sorted(map(str, all_loose_paths)),
+                    "runtimeClasspath": list(map(str, runtime_classpath)), "modFolders": mod_folders}
+
+
+jars = list((root / "build/libs").glob("*.jar"))
+require(len(jars) == 1, f"Expected one unchanged distributable JAR, found: {jars}")
+artifact = jars[0].resolve()
+artifact_hash = sha256(artifact)
+with zipfile.ZipFile(artifact) as archive:
+    require("dev/anya/easierstarter/EasierStarter.class" in archive.namelist(), "Addon entry point missing from JAR")
+    require(not any(name.startswith("dev/anya/easierstarter/ci/") for name in archive.namelist()),
+            "Distributable unexpectedly includes CI helpers")
+    source = json.loads(archive.read("presets/unyielding.json"))
+
+server_generated = list((root / "build").rglob("runServer.sh"))
+client_generated = list((root / "build").rglob("runClient.sh"))
+require(len(server_generated) == len(client_generated) == 1, "Generated client/server launch scripts are ambiguous")
+server_launch = generated_launch(server_generated[0])
+client_launch = generated_launch(client_generated[0])
+require(server_launch["working_directory"] == server_dir and client_launch["working_directory"] == client_dir,
+        "Generated launches do not target the disposable client/server directories")
+loose_paths = set(server_launch["own_paths"]) | set(client_launch["own_paths"])
+require(all(path.is_dir() for path in loose_paths), "Original mod group should contain loose build directories")
+probe_root = root / "build/ci-probe-only"
+if probe_root.exists():
+    shutil.rmtree(probe_root)
+probe_root.mkdir(parents=True)
+probe_entries = {}
+prefix = pathlib.Path("dev/anya/easierstarter/ci")
+for loose in sorted(loose_paths):
+    for source_file in sorted((loose / prefix).rglob("*.class")):
+        require(not source_file.is_symlink(), "CI class source must be a regular build file")
+        relative = source_file.relative_to(loose)
+        target = probe_root / relative
+        digest = sha256(source_file)
+        key = relative.as_posix()
+        require(key not in probe_entries or probe_entries[key] == digest, "Conflicting CI helper class outputs")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source_file, target)
+        require(sha256(target) == digest, "CI helper copy changed its bytes")
+        probe_entries[key] = digest
+for required in ("ClientProbe.class", "ServerProbe.class", "PackagedArtifactEvidence.class"):
+    require((prefix / required).as_posix() in probe_entries, f"Required CI helper missing: {required}")
+require(all(path.relative_to(probe_root).as_posix().startswith(prefix.as_posix() + "/")
+            and path.suffix == ".class" for path in probe_root.rglob("*") if path.is_file()),
+        "CI helper directory contains production files")
+server_script, server_input = packaged_launch(server_launch, "server", artifact, artifact_hash, probe_root, loose_paths)
+client_script, client_input = packaged_launch(client_launch, "client", artifact, artifact_hash, probe_root, loose_paths)
+artifact_audit = {"artifact": str(artifact), "bytes": artifact.stat().st_size, "sha256Before": artifact_hash,
+                  "ciClassHashes": probe_entries, "serverLaunch": server_input, "clientLaunch": client_input}
+audit_path = client_evidence_dir / "packaged-artifact-inputs.json"
+audit_path.write_text(json.dumps(artifact_audit, indent=2) + "\n")
+print(f"Testing unchanged packaged addon: {artifact.name} SHA-256 {artifact_hash}", flush=True)
+
 config_dir = server_dir / "config/easierstarter"
 config_dir.mkdir(parents=True, exist_ok=True)
-source = json.loads((root / "src/main/resources/presets/unyielding.json").read_text())
 reference = [e["properties"] for r in source["regions"] for e in r["entries"]]
 fixture = {"schemaVersion": 1, "allowStarterOnJoin": True, "promptStarterOnceOnly": True, "useConfigStarters": True, "regions": []}
 for count in (15, 16, 20):
@@ -35,11 +195,27 @@ for count in (15, 16, 20):
 (client_dir / "options.txt").write_text(
     "renderDistance:2\nsimulationDistance:2\ngraphicsMode:0\nmipmapLevels:0\nparticles:2\n"
     "renderClouds:false\nenableVsync:false\nmaxFps:30\nskipMultiplayerWarning:true\n"
-    "onboardAccessibility:false\nnarrator:0\nsoundCategory_master:0.0\n")
-server_script = next((root / "build").rglob("runServer.sh"))
-client_script = next((root / "build").rglob("runClient.sh"))
+    "onboardAccessibility:false\nnarrator:0\nsoundCategory_master:0.0\ntutorialStep:none\n")
 server_log = root / "build/client-probe-server.log"
 client_log = root / "build/client-probe-client.log"
+server_evidence_path = server_dir / "client-network-server-evidence.json"
+client_result_path = client_evidence_dir / "result.json"
+server_evidence_path.unlink(missing_ok=True)
+client_result_path.unlink(missing_ok=True)
+
+
+def await_server_evidence(seconds=20):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if server_evidence_path.is_file():
+            try:
+                return json.loads(server_evidence_path.read_text())
+            except json.JSONDecodeError:
+                pass  # A logout callback may still be completing its small evidence write.
+        time.sleep(0.25)
+    return None
+
+
 with server_log.open("w") as slog, client_log.open("w") as clog:
     server = subprocess.Popen(["bash", str(server_script)], stdin=subprocess.PIPE, stdout=slog, stderr=subprocess.STDOUT,
                               text=True, start_new_session=True)
@@ -59,12 +235,23 @@ with server_log.open("w") as slog, client_log.open("w") as clog:
         client = subprocess.Popen(["xvfb-run", "-a", "-s", "-screen 0 1920x1080x24", "bash", str(client_script)],
                                   stdout=clog, stderr=subprocess.STDOUT, env=env, start_new_session=True)
         client.wait(timeout=420)
-        candidates = list((client_dir / "ci-client").glob("*.json"))
-        results = [json.loads(path.read_text()) for path in candidates]
-        if not any(result.get("passed") is True for result in results):
-            raise RuntimeError(f"Rendered client probe did not pass (exit {client.returncode}); see {client_log}")
-        if client.returncode != 0:
-            raise RuntimeError(f"Rendered client exited abnormally ({client.returncode})")
+        # Let the real disconnect reach the server before stopping it and clearing the service.
+        server_report = await_server_evidence()
+        require(client_result_path.is_file(), f"Rendered client did not write result.json; see {client_log}")
+        client_report = json.loads(client_result_path.read_text())
+        require(client_report.get("passed") is True,
+                f"Rendered client probe did not pass (exit {client.returncode}); see {client_log}")
+        require(client.returncode == 0, f"Rendered client exited abnormally ({client.returncode})")
+        require(server_report is not None and server_report.get("passed") is True,
+                f"Actual server party/receipt evidence did not pass; see {server_log}")
+        require(client_report.get("clientPokemonUuid") == server_report.get("pokemonUuid")
+                and client_report.get("clientPokemonUuid"), "Client and server did not observe the same granted Pokémon UUID")
+        for role, report in (("client", client_report), ("server", server_report)):
+            runtime = report.get("packagedArtifact", {})
+            require(runtime.get("sha256") == artifact_hash and runtime.get("primaryFile") == str(artifact),
+                    f"{role} did not verify the exact packaged addon artifact")
+        artifact_audit["clientAndServerVerifiedExactJar"] = True
+        artifact_audit["clientServerPokemonUuid"] = client_report["clientPokemonUuid"]
         print("Actual rendered client/server probe passed.", flush=True)
     finally:
         if client is not None and client.poll() is None:
@@ -74,9 +261,15 @@ with server_log.open("w") as slog, client_log.open("w") as clog:
             except subprocess.TimeoutExpired:
                 os.killpg(client.pid, signal.SIGKILL)
         if server.poll() is None:
+            if client is not None and client.poll() is not None and not server_evidence_path.is_file():
+                await_server_evidence()
             try:
                 server.stdin.write("stop\n")
                 server.stdin.flush()
                 server.wait(timeout=45)
             except (BrokenPipeError, subprocess.TimeoutExpired):
                 os.killpg(server.pid, signal.SIGTERM)
+        artifact_audit["sha256After"] = sha256(artifact)
+        artifact_audit["artifactBytesUnchanged"] = artifact_audit["sha256After"] == artifact_hash
+        audit_path.write_text(json.dumps(artifact_audit, indent=2) + "\n")
+        require(artifact_audit["artifactBytesUnchanged"], "The distributable JAR changed during client/server acceptance")

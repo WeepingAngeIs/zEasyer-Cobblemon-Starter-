@@ -177,6 +177,15 @@ public final class PickerScreen extends Screen {
         updateButtons();
     }
 
+    // NeoForge's Screen.render calls renderBackground before drawing native widgets.
+    // This screen already draws its own backdrop before its cards and model; applying
+    // the vanilla postprocess here would blur that content but leave buttons crisp.
+    @Override
+    protected void renderBlurredBackground(float partialTick) {}
+
+    @Override
+    protected void renderMenuBackground(GuiGraphics graphics) {}
+
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         graphics.fillGradient(0, 0, width, height, 0xF20D1024, 0xF2231738);

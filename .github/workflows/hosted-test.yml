@@ -108,6 +108,7 @@ jobs:
             runs/client/ci-client/
             runs/server/client-network-server-evidence.json
             build/client-probe-*.log
+            build/client-probe-*.json
             runs/**/crash-reports/
             build/verification.json
             evidence/

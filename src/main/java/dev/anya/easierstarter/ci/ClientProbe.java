@@ -1,5 +1,7 @@
 package dev.anya.easierstarter.ci;
 
+import com.cobblemon.mod.common.client.CobblemonClient;
+import com.cobblemon.mod.common.pokemon.Pokemon;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
@@ -60,6 +62,7 @@ public final class ClientProbe {
     private static String captureName;
     private static JsonObject currentEvidence;
     private static PickerState confirmedState;
+    private static UUID clientPokemonUuid;
     private static Path output;
 
     private ClientProbe() {}
@@ -73,7 +76,7 @@ public final class ClientProbe {
         RESULT.addProperty("scope", "Real Minecraft client, software OpenGL rendering, NeoForge payloads, disposable dedicated server");
         RESULT.addProperty("syntheticFixture", true);
         RESULT.addProperty("fullUnyieldingPackGameplay", false);
-        RESULT.addProperty("serverPartyAndLedgerVerification", "Required independently from disposable server files");
+        RESULT.addProperty("serverPartyAndLedgerVerification", "Launcher requires matching server party/receipt UUID after disconnect");
         RESULT.add("cases", CASE_RESULTS);
         RESULT.add("messages", MESSAGES);
         Consumer<PickerState> receiver = StarterNetwork.clientReceiver;
@@ -131,6 +134,12 @@ public final class ClientProbe {
                 }
                 case JOIN_SETTLE -> {
                     if (!settled()) return;
+                    List<Pokemon> initialParty = clientParty();
+                    if (initialParty == null) return; // A missing storage object is not evidence of an empty party.
+                    RESULT.add("packagedArtifact", new GsonBuilder().create().toJsonTree(PackagedArtifactEvidence.verify()));
+                    require(initialParty.isEmpty(), "Disposable client did not begin with an empty party");
+                    RESULT.addProperty("clientPartyAvailableBefore", true);
+                    RESULT.addProperty("clientPartyCountBefore", 0);
                     var original = (net.minecraft.client.gui.screens.Screen) Class.forName(
                             "com.cobblemon.mod.common.client.gui.startselection.StarterSelectionScreen")
                             .getConstructor(List.class).newInstance(List.of());
@@ -140,13 +149,29 @@ public final class ClientProbe {
                     move(Stage.START_CASE);
                 }
                 case START_CASE -> startCase(minecraft);
+                case WINDOW_RESIZE_SETTLE -> {
+                    if (!settled()) return;
+                    Case current = currentCase();
+                    require(minecraft.getWindow().getWidth() == current.physicalWidth()
+                                    && minecraft.getWindow().getHeight() == current.physicalHeight(),
+                            "Framebuffer resize did not settle: wanted " + current.physicalWidth() + "x" + current.physicalHeight()
+                                    + ", actual " + minecraft.getWindow().getWidth() + "x" + minecraft.getWindow().getHeight());
+                    // GUI-scale validation depends on current framebuffer dimensions. Apply the
+                    // requested value only after GLFW's resize callback has updated those fields.
+                    minecraft.options.guiScale().set(current.scale());
+                    minecraft.resizeDisplay();
+                    move(Stage.RESIZE_SETTLE);
+                }
                 case RESIZE_SETTLE -> {
                     if (!settled()) return;
                     Case current = currentCase();
                     require(minecraft.getWindow().getWidth() == current.physicalWidth()
                             && minecraft.getWindow().getHeight() == current.physicalHeight(), "Framebuffer resize did not settle");
                     require(Math.abs(minecraft.getWindow().getGuiScale() - current.scale()) < 0.001,
-                            "Requested GUI scale was not actually applied");
+                            "GUI scale mismatch: wanted " + current.scale() + ", option " + minecraft.options.guiScale().get()
+                                    + ", effective " + minecraft.getWindow().getGuiScale() + ", framebuffer "
+                                    + minecraft.getWindow().getWidth() + "x" + minecraft.getWindow().getHeight()
+                                    + ", logical " + minecraft.getWindow().getGuiScaledWidth() + "x" + minecraft.getWindow().getGuiScaledHeight());
                     previousSession = minecraft.screen instanceof PickerScreen screen ? screen.stateForTest().sessionId() : "";
                     StarterNetwork.send("OPEN", "", "", "", "");
                     move(Stage.OPEN_WAIT);
@@ -260,7 +285,10 @@ public final class ClientProbe {
                 }
                 case GRANT_WAIT -> {
                     if (!settled() || successCount <= successBaseline || minecraft.screen instanceof PickerScreen) return;
+                    List<Pokemon> syncedParty = clientParty();
+                    if (syncedParty == null || syncedParty.isEmpty()) return; // Wait for genuine Cobblemon storage synchronization.
                     require(successCount == 1, "Unexpected extra success acknowledgment");
+                    verifyClientParty();
                     RESULT.addProperty("confirmedEntryId", currentCase().lastId());
                     RESULT.addProperty("serverAcknowledgedGrant", true);
                     RESULT.addProperty("pickerClosedAfterGrant", true);
@@ -273,6 +301,7 @@ public final class ClientProbe {
                     if (!settled() || errorCount < errorBaseline + 2) return;
                     require(successCount == 1, "Replayed grant received another success acknowledgment");
                     require(!(minecraft.screen instanceof PickerScreen), "Replayed grant reopened the picker");
+                    verifyClientParty();
                     RESULT.addProperty("duplicateRequestsRejected", 2);
                     errorBaseline = errorCount;
                     StarterNetwork.send("OPEN", "", "", "", "");
@@ -282,6 +311,7 @@ public final class ClientProbe {
                     if (!settled() || errorCount <= errorBaseline) return;
                     require(!(minecraft.screen instanceof PickerScreen), "Prior starter pick was allowed to reopen granting");
                     require(successCount == 1, "Prior-pick check changed grant acknowledgments");
+                    verifyClientParty();
                     RESULT.addProperty("priorPickOpenRejected", true);
                     finish(true, null);
                 }
@@ -294,10 +324,9 @@ public final class ClientProbe {
     private static void startCase(Minecraft minecraft) {
         Case current = currentCase();
         GLFW.glfwSetWindowSize(minecraft.getWindow().getWindow(), current.physicalWidth(), current.physicalHeight());
-        minecraft.options.guiScale().set(current.scale());
         minecraft.resizeDisplay();
         LOGGER.info("Client acceptance case {} / {}: {}", caseIndex + 1, CASES.size(), current.fileStem());
-        move(Stage.RESIZE_SETTLE);
+        move(Stage.WINDOW_RESIZE_SETTLE);
     }
 
     private static void frame(RenderFrameEvent.Post event) {
@@ -335,6 +364,35 @@ public final class ClientProbe {
                 && state.inspectionToken() != null && !state.inspectionToken().isBlank()
                 && field(screen, "expectedInspectId") == null
                 && Boolean.FALSE.equals(field(screen, "inspectionRejected"));
+    }
+
+    private static List<Pokemon> clientParty() {
+        var storage = CobblemonClient.INSTANCE.getStorage();
+        if (storage == null) return null;
+        var party = storage.getParty();
+        if (party == null || party.getSlots() == null) return null;
+        return party.getSlots().stream().filter(Objects::nonNull).toList();
+    }
+
+    private static void verifyClientParty() {
+        List<Pokemon> party = clientParty();
+        require(party != null, "Client party is not available for verification");
+        require(party.size() == 1, "Client party should contain exactly one starter, found " + party.size());
+        Pokemon pokemon = party.getFirst();
+        require("cobblemon:zorua".equals(pokemon.getSpecies().getResourceIdentifier().toString()), "Client received the wrong starter species");
+        require("Hisui".equals(pokemon.getForm().getName()) && pokemon.getAspects().contains("hisuian"),
+                "Client received the wrong regional form");
+        require(pokemon.getLevel() == 10, "Client received the wrong starter level");
+        if (clientPokemonUuid != null) require(clientPokemonUuid.equals(pokemon.getUuid()), "Client starter UUID changed after a rejected request");
+        clientPokemonUuid = pokemon.getUuid();
+        RESULT.addProperty("clientPartyCount", party.size());
+        RESULT.addProperty("clientPokemonUuid", clientPokemonUuid.toString());
+        RESULT.addProperty("clientPokemonSpecies", pokemon.getSpecies().getResourceIdentifier().toString());
+        RESULT.addProperty("clientPokemonForm", pokemon.getForm().getName());
+        RESULT.addProperty("clientPokemonLevel", pokemon.getLevel());
+        JsonArray aspects = new JsonArray();
+        pokemon.getAspects().stream().sorted().forEach(aspects::add);
+        RESULT.add("clientPokemonAspects", aspects);
     }
 
     private static void verifyLastDescriptor(PickerScreen screen, Case current) {
@@ -433,7 +491,7 @@ public final class ClientProbe {
     }
 
     private enum Stage {
-        WAIT_JOIN, JOIN_SETTLE, START_CASE, RESIZE_SETTLE, OPEN_WAIT,
+        WAIT_JOIN, JOIN_SETTLE, START_CASE, WINDOW_RESIZE_SETTLE, RESIZE_SETTLE, OPEN_WAIT,
         FIRST_INSPECT_WAIT, SCROLL_SETTLE, LAST_INSPECT_WAIT, MODEL_SETTLE, SCREENSHOT_WAIT,
         SEND_STALE_TOKEN, STALE_REJECT_WAIT, REINSPECT_WAIT, CONFIRM_SETTLE, CONFIRM_SCREENSHOT_WAIT,
         SEND_CONFIRMED_CHOICE, GRANT_WAIT, DUPLICATE_REJECT_WAIT, PRIOR_PICK_WAIT
