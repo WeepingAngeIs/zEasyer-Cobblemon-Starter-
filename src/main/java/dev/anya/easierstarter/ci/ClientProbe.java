@@ -370,7 +370,8 @@ public final class ClientProbe {
         var storage = CobblemonClient.INSTANCE.getStorage();
         if (storage == null) return null;
         var party = storage.getParty();
-        if (party == null || party.getSlots() == null) return null;
+        if (party == null || party.getSlots() == null
+                || storage.getPartyStores().values().stream().noneMatch(registered -> registered == party)) return null;
         return party.getSlots().stream().filter(Objects::nonNull).toList();
     }
 

@@ -38,6 +38,12 @@ The source is the actual `overrides/config/cobblemon/starters.json` extracted fr
 
 The pinned Cobblemon JAR's species data names these forms `Alola` with aspect `alolan` (`data/cobblemon/species/generation1/vulpix.json`) and `Hisui` with aspect `hisuian` (`data/cobblemon/species/generation5/zorua.json`). Runtime checks compare those actual form names and aspects; they do not rename or substitute the source's property strings.
 
+### Starter resource overrides
+
+Cobblemon's original `StarterDataLoader.reload(Map)` can replace a configured category with a datapack category of the same name, or append a new category, even when `useConfigStarters` is true. We therefore inspected the supplied archives beyond the config itself. No `data/<namespace>/starters/**/*.json` resource exists in either export, any of their 20 nested ZIPs, the pinned Cobblemon JAR, or the available Unyielding 1.1.10, 1.2.0 configtopia-baseline and original Mawonna JARs. Complete source hashes and recursive archive results are in [starter-resource-inspection.json](starter-resource-inspection.json).
+
+The exports reference 389/391 external CurseForge files whose bytes are not bundled in those archives. Those external mods and the live instance were not exhaustively inspected. The supported provenance claim is that the exact supplied config is preserved and no available bundled asset contradicts it. The addon deliberately uses its explicit, validated roster as the starter authority; species datapacks still provide species/form data.
+
 ## Exact dependency
 
 The target is Minecraft **1.21.1**, NeoForge **21.1.249**, and Cobblemon NeoForge **1.8.4+1.21.1**, Modrinth version **`xsVHrAsY`**. The addon metadata requires the complete Cobblemon version including its Minecraft suffix. The [hosted workflow](../.github/workflows/hosted-test.yml) verifies the resolved Cobblemon JAR against this SHA-512 before runtime testing:

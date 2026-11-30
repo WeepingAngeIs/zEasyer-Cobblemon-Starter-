@@ -293,7 +293,9 @@ public final class PickerScreen extends Screen {
         graphics.drawString(font, fit(formLabel(view) + " · Lv. " + view.level(), textWidth), x, y + 13, MUTED, false);
         if (expectedInspectId != null) {
             graphics.drawString(font, fit("Preparing…", textWidth), x, y + 34, MUTED, false);
-        } else if (selectedModel != null) {
+        } else if (selectedModel != null && !confirming) {
+            // Cobblemon's model uses a foreground depth layer. Keep it out of
+            // the frame while the modal is open so it cannot cover its controls.
             PoseStack.Pose before = graphics.pose().last();
             try {
                 selectedModel.render(graphics, mouseX, mouseY, partialTick);

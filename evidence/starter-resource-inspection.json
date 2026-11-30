@@ -1,0 +1,432 @@
+{
+  "purpose": "Read-only source inspection; no builds or test execution",
+  "resourcePattern": "data/<namespace>/starters/**/*.json",
+  "packs": [
+    {
+      "path": "Cobblemon Unyielding-1.0.14.zip",
+      "bytes": 315700449,
+      "sha256": "e8ca8063be848a7e7658eb7bc8cd0dc08da06cf5b8e33f7fe7e3ddac23f5e0a0",
+      "entryCount": 2536,
+      "starterCategoryResources": [],
+      "nestedArchives": [
+        {
+          "path": "overrides/config/controlflex.zip",
+          "bytes": 38352,
+          "sha256": "319a0ffcedb3aef4ee643a2763392e239b90216729c34672ef3e63eda763dc9c",
+          "entryCount": 63,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/datapacks/Altered Pokemon v1.2.2.zip",
+          "bytes": 1280881,
+          "sha256": "543742d1581edb0342e3dee614b66b17571dc45fa11a45c43535d4b14bf651c5",
+          "entryCount": 339,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/datapacks/CCC_2.21wLegendSpawns-Patch.zip",
+          "bytes": 15815439,
+          "sha256": "38734ce02b60c93a65a9f4bfd0bcf45f03cfe1c5662feb6ca3e1806612f026c8",
+          "entryCount": 3527,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/datapacks/CobblemonMoreCosmetics Release v1.1.7-1.21.x.zip",
+          "bytes": 2731677,
+          "sha256": "ee651586eae945e7118904223b01a34a19608fad9b8111f5aa64177d378d5e59",
+          "entryCount": 754,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/datapacks/CU-OriginTweaks.zip",
+          "bytes": 44058,
+          "sha256": "bb5270f5182e349f0f0e9531a6383b8b56e9c5a44b89077a3099fcad5fc70dc1",
+          "entryCount": 90,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/datapacks/DungeonCrawl_Modded_Loot.zip",
+          "bytes": 18848,
+          "sha256": "f562e44ed223614cc554139f922af37739dcb465a314f48ea7d1aa2303792038",
+          "entryCount": 34,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/datapacks/Laser's Fakemon Pack v1.6.2.zip",
+          "bytes": 14026253,
+          "sha256": "e11bfa5115a78c7717eaeb042ca778ae1e53463c47afc879007f28f7cd105dea",
+          "entryCount": 3202,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/datapacks/plague_victim.zip",
+          "bytes": 6644,
+          "sha256": "47b0b139e62e61cbb16df361e0bcf001033e1e77b336b8e440b36d40a9b62d0d",
+          "entryCount": 23,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/datapacks/SOL_Onion_64_Food_Heart_Cycles_Datapack_v1.0.zip",
+          "bytes": 5181,
+          "sha256": "012556c4e52c976c23fd75aa62c1b38ee70722cd1bf1a77656d1abc6d52df78d",
+          "entryCount": 16,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/datapacks/Triple Bakalutions - 1.1.1.zip",
+          "bytes": 212830,
+          "sha256": "6e96afa78a9701a586ee8705a0c31795f32e94528ed07fc90eaa9dfc4aaf24a3",
+          "entryCount": 70,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/datapacks/wda_loot_balance_1_21_1.zip",
+          "bytes": 128861,
+          "sha256": "9d0666aa090f931ea54e70a121db75534d6e8f040289730e51c8c0727dabcde5",
+          "entryCount": 175,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/resourcepacks/Altered Pokemon v1.2.2.zip",
+          "bytes": 1280881,
+          "sha256": "543742d1581edb0342e3dee614b66b17571dc45fa11a45c43535d4b14bf651c5",
+          "entryCount": 339,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/resourcepacks/CCC_2.21wLegendSpawns-Patch.zip",
+          "bytes": 15815439,
+          "sha256": "38734ce02b60c93a65a9f4bfd0bcf45f03cfe1c5662feb6ca3e1806612f026c8",
+          "entryCount": 3527,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/resourcepacks/Cobblemon-Unyielding-Custom-Battle-Music.zip",
+          "bytes": 28329674,
+          "sha256": "357afa3e90982ffe1e24c6d568d903ee0af1c905125b8f6b3e9c92515ce5af7a",
+          "entryCount": 159,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/resourcepacks/Cobblemon-Unyielding-Dimension-Native-Music-Silencer-1.0.0.zip",
+          "bytes": 1538,
+          "sha256": "611d3d1fffd1a143821f54e7ea72185b7d6136b6497d501ec997f12785a67281",
+          "entryCount": 5,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/resourcepacks/Cobblemon-Unyielding-ReactiveMusic-UwU-v4.zip",
+          "bytes": 124092486,
+          "sha256": "1796ac6540e7bd9b57ba22f0333b9c9a065ce7282f370cf3161bbf233595ffb5",
+          "entryCount": 48,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/resourcepacks/CobblemonMoreCosmetics Release v1.1.7-1.21.x.zip",
+          "bytes": 2731677,
+          "sha256": "ee651586eae945e7118904223b01a34a19608fad9b8111f5aa64177d378d5e59",
+          "entryCount": 754,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/resourcepacks/Laser's Fakemon Pack v1.6.2.zip",
+          "bytes": 14026253,
+          "sha256": "e11bfa5115a78c7717eaeb042ca778ae1e53463c47afc879007f28f7cd105dea",
+          "entryCount": 3202,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/resourcepacks/Love-Command-Staff-Resource-Pack.zip",
+          "bytes": 7651,
+          "sha256": "0c9d2e68580ceb73350aa716e30607b162024e64c7edb0d129a522570bb0b547",
+          "entryCount": 20,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/resourcepacks/Triple Bakalutions - 1.1.1.zip",
+          "bytes": 212830,
+          "sha256": "6e96afa78a9701a586ee8705a0c31795f32e94528ed07fc90eaa9dfc4aaf24a3",
+          "entryCount": 70,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        }
+      ],
+      "sourceConfigSha256": "591835a82ae1bfdc72ef8e07292eae6ea82cd9cd2c2f5971bc41263907d24e6d",
+      "manifestExternalFileCount": 389,
+      "outerStarterNamedPaths": [
+        "overrides/config/cobblemon/starters.json"
+      ],
+      "additionalLoaderPaths": []
+    },
+    {
+      "path": "Cobblemon Unyielding-1.0.15.zip",
+      "bytes": 315728085,
+      "sha256": "a8675046c89baef05428269218160e121f1452e7bf6c7ce07f1cb1b171dcc27e",
+      "entryCount": 2546,
+      "starterCategoryResources": [],
+      "nestedArchives": [
+        {
+          "path": "overrides/config/controlflex.zip",
+          "bytes": 38352,
+          "sha256": "319a0ffcedb3aef4ee643a2763392e239b90216729c34672ef3e63eda763dc9c",
+          "entryCount": 63,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/datapacks/Altered Pokemon v1.2.2.zip",
+          "bytes": 1280881,
+          "sha256": "543742d1581edb0342e3dee614b66b17571dc45fa11a45c43535d4b14bf651c5",
+          "entryCount": 339,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/datapacks/CCC_2.21wLegendSpawns-Patch.zip",
+          "bytes": 15815439,
+          "sha256": "38734ce02b60c93a65a9f4bfd0bcf45f03cfe1c5662feb6ca3e1806612f026c8",
+          "entryCount": 3527,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/datapacks/CobblemonMoreCosmetics Release v1.1.7-1.21.x.zip",
+          "bytes": 2731677,
+          "sha256": "ee651586eae945e7118904223b01a34a19608fad9b8111f5aa64177d378d5e59",
+          "entryCount": 754,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/datapacks/CU-OriginTweaks.zip",
+          "bytes": 44058,
+          "sha256": "bb5270f5182e349f0f0e9531a6383b8b56e9c5a44b89077a3099fcad5fc70dc1",
+          "entryCount": 90,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/datapacks/DungeonCrawl_Modded_Loot.zip",
+          "bytes": 18848,
+          "sha256": "f562e44ed223614cc554139f922af37739dcb465a314f48ea7d1aa2303792038",
+          "entryCount": 34,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/datapacks/Laser's Fakemon Pack v1.6.2.zip",
+          "bytes": 14026253,
+          "sha256": "e11bfa5115a78c7717eaeb042ca778ae1e53463c47afc879007f28f7cd105dea",
+          "entryCount": 3202,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/datapacks/plague_victim.zip",
+          "bytes": 6644,
+          "sha256": "47b0b139e62e61cbb16df361e0bcf001033e1e77b336b8e440b36d40a9b62d0d",
+          "entryCount": 23,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/datapacks/SOL_Onion_64_Food_Heart_Cycles_Datapack_v1.0.zip",
+          "bytes": 5181,
+          "sha256": "012556c4e52c976c23fd75aa62c1b38ee70722cd1bf1a77656d1abc6d52df78d",
+          "entryCount": 16,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/datapacks/Triple Bakalutions - 1.1.1.zip",
+          "bytes": 212830,
+          "sha256": "6e96afa78a9701a586ee8705a0c31795f32e94528ed07fc90eaa9dfc4aaf24a3",
+          "entryCount": 70,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/datapacks/wda_loot_balance_1_21_1.zip",
+          "bytes": 128861,
+          "sha256": "9d0666aa090f931ea54e70a121db75534d6e8f040289730e51c8c0727dabcde5",
+          "entryCount": 175,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/resourcepacks/Altered Pokemon v1.2.2.zip",
+          "bytes": 1280881,
+          "sha256": "543742d1581edb0342e3dee614b66b17571dc45fa11a45c43535d4b14bf651c5",
+          "entryCount": 339,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/resourcepacks/CCC_2.21wLegendSpawns-Patch.zip",
+          "bytes": 15815439,
+          "sha256": "38734ce02b60c93a65a9f4bfd0bcf45f03cfe1c5662feb6ca3e1806612f026c8",
+          "entryCount": 3527,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/resourcepacks/Cobblemon-Unyielding-Custom-Battle-Music.zip",
+          "bytes": 28329674,
+          "sha256": "357afa3e90982ffe1e24c6d568d903ee0af1c905125b8f6b3e9c92515ce5af7a",
+          "entryCount": 159,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/resourcepacks/Cobblemon-Unyielding-Dimension-Native-Music-Silencer-1.0.0.zip",
+          "bytes": 1538,
+          "sha256": "611d3d1fffd1a143821f54e7ea72185b7d6136b6497d501ec997f12785a67281",
+          "entryCount": 5,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/resourcepacks/Cobblemon-Unyielding-ReactiveMusic-UwU-v4.zip",
+          "bytes": 124092486,
+          "sha256": "1796ac6540e7bd9b57ba22f0333b9c9a065ce7282f370cf3161bbf233595ffb5",
+          "entryCount": 48,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/resourcepacks/CobblemonMoreCosmetics Release v1.1.7-1.21.x.zip",
+          "bytes": 2731677,
+          "sha256": "ee651586eae945e7118904223b01a34a19608fad9b8111f5aa64177d378d5e59",
+          "entryCount": 754,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/resourcepacks/Laser's Fakemon Pack v1.6.2.zip",
+          "bytes": 14026253,
+          "sha256": "e11bfa5115a78c7717eaeb042ca778ae1e53463c47afc879007f28f7cd105dea",
+          "entryCount": 3202,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/resourcepacks/Love-Command-Staff-Resource-Pack.zip",
+          "bytes": 7651,
+          "sha256": "0c9d2e68580ceb73350aa716e30607b162024e64c7edb0d129a522570bb0b547",
+          "entryCount": 20,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "overrides/resourcepacks/Triple Bakalutions - 1.1.1.zip",
+          "bytes": 212830,
+          "sha256": "6e96afa78a9701a586ee8705a0c31795f32e94528ed07fc90eaa9dfc4aaf24a3",
+          "entryCount": 70,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        }
+      ],
+      "sourceConfigSha256": "591835a82ae1bfdc72ef8e07292eae6ea82cd9cd2c2f5971bc41263907d24e6d",
+      "manifestExternalFileCount": 391,
+      "outerStarterNamedPaths": [
+        "overrides/config/cobblemon/starters.json"
+      ],
+      "additionalLoaderPaths": []
+    }
+  ],
+  "knownJars": [
+    {
+      "path": "Unyielding-1.1.10.jar",
+      "bytes": 16807035,
+      "sha256": "802006a6a784bea663e7aa487fd98933fe30d8e6a2fbfb313301437a069798c3",
+      "entryCount": 1586,
+      "starterCategoryResources": [],
+      "nestedArchives": []
+    },
+    {
+      "path": "Unyielding-1.2.0-configtopia-spawn-baseline.jar",
+      "bytes": 17291448,
+      "sha256": "e4f34f6a4640fa6c59fc8efe3d2253d0b701bd83371fd960c5d38cfac73ccf2c",
+      "entryCount": 1765,
+      "starterCategoryResources": [],
+      "nestedArchives": []
+    },
+    {
+      "path": "Unyielding-Mawonna.jar",
+      "bytes": 788317,
+      "sha256": "8317d4ce5275df39dcf1d932f7ab6433c7310c0ff529e2c8d5b5fc3ae5c60ecc",
+      "entryCount": 106,
+      "starterCategoryResources": [],
+      "nestedArchives": []
+    },
+    {
+      "path": "Cobblemon-neoforge-1.8.4+1.21.1.jar",
+      "bytes": 141635727,
+      "sha256": "89306baca7b4332fc4dcc448507b45ca0133254c70f77990a63c500ed9a7b863",
+      "entryCount": 57243,
+      "starterCategoryResources": [],
+      "nestedArchives": [
+        {
+          "path": "META-INF/jars/mongodb-driver-core-4.10.2.jar",
+          "bytes": 1612635,
+          "sha256": "ff60bbce37b26575e8dd152b4df8fe897b2f70bcfb2867cd7417a3c536fce644",
+          "entryCount": 1154,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "META-INF/jars/mongodb-driver-sync-4.10.2.jar",
+          "bytes": 147674,
+          "sha256": "13c3b0094f002def15aa59926fba106be38c37b15f4e5b701f62cd8d35278f8b",
+          "entryCount": 83,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        },
+        {
+          "path": "data/cobblemon/showdown.zip",
+          "bytes": 11619603,
+          "sha256": "19fd277e25b32f23d58c00341e8608c77929ba989a273fb82f9815b2153036d1",
+          "entryCount": 916,
+          "starterCategoryResources": [],
+          "nestedArchives": []
+        }
+      ]
+    }
+  ],
+  "scopeLimit": "CurseForge manifest-referenced files are not bundled in these exports. This scan does not establish the contents or effective runtime contribution of all 389/391 external downloads.",
+  "repositoryTrees": [
+    {
+      "repository": "WeepingAngeIs/Server-Jars",
+      "ref": "fb7874bbf0f2f30bf7f0a29e47ab2417ee5b35d3",
+      "entryCount": 2323,
+      "truncated": false,
+      "starterCategoryResources": []
+    },
+    {
+      "repository": "WeepingAngeIs/Server-Jars",
+      "ref": "53fa50365d2f07e955cd82e0796dbb9945c598f8",
+      "entryCount": 2798,
+      "truncated": false,
+      "starterCategoryResources": []
+    }
+  ]
+}
