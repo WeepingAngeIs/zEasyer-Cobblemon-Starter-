@@ -13,10 +13,24 @@ repositories {
 neoForge {
     version = '21.1.249'
     runs {
-        client { client() }
-        server { server(); programArgument '--nogui' }
+        client {
+            client()
+            gameDirectory = project.file('runs/client')
+            jvmArguments.add('-Xmx3G')
+            if (project.hasProperty('clientProbe')) {
+                systemProperty 'easierstarter.ci.client', 'true'
+                programArguments.addAll '--username', 'EasierCIBot', '--width', '1280', '--height', '720', '--quickPlayMultiplayer', '127.0.0.1:25565'
+            }
+        }
+        server {
+            server(); programArgument '--nogui'
+            gameDirectory = project.file('runs/server')
+            jvmArguments.add('-Xmx2G')
+        }
         gameTestServer {
             type = 'gameTestServer'
+            gameDirectory = project.file('runs/gameTestServer')
+            jvmArguments.add('-Xmx3G')
             systemProperty 'neoforge.enabledGameTestNamespaces', 'easierstarter'
             systemProperty 'easierstarter.ci', 'true'
         }

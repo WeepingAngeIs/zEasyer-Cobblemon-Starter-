@@ -32,7 +32,7 @@ Receipts live under the world's `data/easierstarter/claims/`. A pending or uncer
 
 ## Verification
 
-All compilation and test execution is restricted to the standard free `ubuntu-latest` GitHub-hosted runner in `.github/workflows/hosted-test.yml`. No local build is part of this work.
+All compilation and test execution is restricted to the standard free `ubuntu-24.04` GitHub-hosted runner in `.github/workflows/hosted-test.yml`. No local build is part of this work. A successful server exit alone is insufficient: the workflow requires the completed runtime evidence file and its assertions.
 
 Focused JUnit tests cover the exact source mapping, 15/16/20 entries and 21 rejection, multiple logical GUI sizes, clipping/hitboxes, last-row focus, immutable revisions, reload/fallback, nonce/preview/expiry protection, concurrent reservation, and reconnect persistence. CI GameTests exercise actual Minecraft/Cobblemon data and server logic using simulated connected players. This distinction is deliberate: those connections are not manual full-modpack gameplay.
 

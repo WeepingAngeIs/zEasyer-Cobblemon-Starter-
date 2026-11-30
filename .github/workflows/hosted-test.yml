@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
@@ -37,6 +37,16 @@ jobs:
           print('Verified Cobblemon 1.8.4 SHA-512:',actual)
       - name: Run real Minecraft and Cobblemon server GameTests
         run: gradle --no-daemon runGameTestServer
+      - name: Require completed runtime assertions
+        shell: python
+        run: |
+          import pathlib,json
+          p=pathlib.Path('runs/gameTestServer/easierstarter-runtime-evidence.json')
+          assert p.is_file(), 'Minecraft did not complete the runtime suite'
+          report=json.loads(p.read_text())
+          assert report['passed'] is True, report
+          assert report['assertions'] > 350, report
+          print(json.dumps(report,indent=2))
       - name: Inspect and fingerprint distributable
         shell: python
         run: |
