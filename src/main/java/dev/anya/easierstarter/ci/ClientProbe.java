@@ -342,9 +342,10 @@ public final class ClientProbe {
         require(view != null, "Inspected entry descriptor missing");
         String expectedSpecies = current.count() == 20 ? "cobblemon:zorua" : "cobblemon:vulpix";
         String expectedAspect = current.count() == 20 ? "hisuian" : "alolan";
+        String expectedForm = current.count() == 20 ? "Hisui" : "Alola";
         require(expectedSpecies.equals(view.speciesId()), "Preview species mismatch: " + view.speciesId());
         require(view.aspects().contains(expectedAspect), "Preview regional aspect mismatch: " + view.aspects());
-        require(view.formName().equalsIgnoreCase(expectedAspect), "Preview form name mismatch: " + view.formName());
+        require(view.formName().equals(expectedForm), "Preview form name mismatch: " + view.formName());
         require(view.level() == 10, "Preview level mismatch");
         if (currentEvidence != null) {
             currentEvidence.addProperty("inspectedEntryId", view.id());
@@ -400,7 +401,7 @@ public final class ClientProbe {
     private static void finish(boolean success, Throwable failure) {
         if (finished) return;
         finished = true;
-        RESULT.addProperty("success", success);
+        RESULT.addProperty("passed", success);
         RESULT.addProperty("completedCases", CASE_RESULTS.size());
         RESULT.addProperty("plannedCases", CASES.size());
         RESULT.addProperty("stage", stage.name());

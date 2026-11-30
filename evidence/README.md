@@ -1,0 +1,114 @@
+# Source and verification evidence
+
+This document describes the preserved inputs and the hosted checks implemented in this branch. **The current hosted run is still being evaluated; no passing end-to-end result is asserted here.** The exact run's JSON/XML reports, source commit and artifact fingerprint establish what passed. A check listed below is implemented coverage, not evidence that it has completed successfully.
+
+## Preserved source
+
+The source is the actual `overrides/config/cobblemon/starters.json` extracted from Anya's supplied Unyielding exports. Both copies are byte-identical. The export version names identify the supplied files; they do not establish a later public release or replace inspection of a deployed instance.
+
+| Input | SHA-256 |
+| --- | --- |
+| `Cobblemon Unyielding-1.0.14.zip` | `e8ca8063be848a7e7658eb7bc8cd0dc08da06cf5b8e33f7fe7e3ddac23f5e0a0` |
+| `Cobblemon Unyielding-1.0.15.zip` | `a8675046c89baef05428269218160e121f1452e7bf6c7ce07f1cb1b171dcc27e` |
+| `starters.json` in either archive | `591835a82ae1bfdc72ef8e07292eae6ea82cd9cd2c2f5971bc41263907d24e6d` |
+
+[source/starters.json](source/starters.json) retains the source bytes. [The bundled preset](../src/main/resources/presets/unyielding.json) adds explicit IDs and a schema version and represents the same source values using the addon's `regions`/`entries` schema. [SourceMappingTest](../src/test/java/dev/anya/easierstarter/core/SourceMappingTest.java) verifies the source hash, every raw property string, sequence, group name, numeric order, display-name key, and behavior flag.
+
+| Source group, in source order | Entries |
+| --- | ---: |
+| Kanto | 15 |
+| Kanto 2 | 12 |
+| Johto | 12 |
+| Johto 2 | 12 |
+| Johto 3 | 6 |
+| Hoenn | 12 |
+| Hoenn 2 | 12 |
+| Hoenn 3 | 6 |
+| Sinnoh | 9 |
+| Sinnoh 2 | 5 |
+| Unova | 9 |
+| Unova2 | 9 |
+| Kalos | 10 |
+| Alola | 9 |
+| Galar | 7 |
+| Paldea | 8 |
+| **Total** | **153** |
+
+`allowStarterOnJoin`, `promptStarterOnceOnly` and `useConfigStarters` are all `true` in the source. Only Paldea has `randomStarter: true`; the inherited random action draws from the complete current roster. The exact raw forms include `Vulpix Alolan level=10` and `Zorua level=10 Hisuian`. These strings are preserved without normalization.
+
+The pinned Cobblemon JAR's species data names these forms `Alola` with aspect `alolan` (`data/cobblemon/species/generation1/vulpix.json`) and `Hisui` with aspect `hisuian` (`data/cobblemon/species/generation5/zorua.json`). Runtime checks compare those actual form names and aspects; they do not rename or substitute the source's property strings.
+
+## Exact dependency
+
+The target is Minecraft **1.21.1**, NeoForge **21.1.249**, and Cobblemon NeoForge **1.8.4+1.21.1**, Modrinth version **`xsVHrAsY`**. The addon metadata requires the complete Cobblemon version including its Minecraft suffix. The [hosted workflow](../.github/workflows/hosted-test.yml) verifies the resolved Cobblemon JAR against this SHA-512 before runtime testing:
+
+```text
+060579fb8ac67ddd131c9cc9076ef512cda9e66e7a584c7c82326be9ef0cbb69ce6c99ff772aa78f990dc1b771bac02f3bbba68a9c7ff68c557009c64f733d04
+```
+
+Dependency provenance is also recorded in Unyielding's [runtime-inputs.json](https://github.com/WeepingAngeIs/Server-Jars/blob/main/releases/Unyielding-1.1.7-Verification/runtime-inputs.json). The [exact Modrinth binary](https://cdn.modrinth.com/data/MdwFAVRL/versions/xsVHrAsY/Cobblemon-neoforge-1.8.4%2B1.21.1.jar) is a build/runtime dependency and is not bundled into the addon.
+
+## Hosted verification layers
+
+All builds and test execution for this task run on the ordinary free `ubuntu-24.04` GitHub-hosted runner. Local work is source editing and inspection only. The disposable CI server and client directories are created by the workflow; no existing player instance or world is an input.
+
+### Unit tests
+
+The JUnit suite exercises strict roster validation, immutable content revisions, startup fallback, atomic persistence before activation, preview isolation, session binding/expiry, and durable receipt rules. Capacity cases explicitly cover 15, 16, 20 and rejection of 21. Layout tests exercise several logical GUI dimensions, smooth-scroll coordinates, clipping, empty cells, resize/clamping, keyboard focus, and last-row hitboxes.
+
+The concurrent ledger test starts multiple real Java threads across two ledger instances using one temporary directory and requires one reservation winner. Reconnect/restart checks construct fresh session or ledger objects. These are file/concurrency and state-machine tests; the runtime checks below establish the Cobblemon integration.
+
+### Actual server with simulated players
+
+[StarterGameTests](../src/main/java/dev/anya/easierstarter/ci/StarterGameTests.java) runs against the actual Minecraft, NeoForge and Cobblemon registries and storage code. Players use NeoForge's mock connection configuration and Netty `EmbeddedChannel`; their network arrival and reconnects are simulated.
+
+The suite is designed to check:
+
+* All 153 preserved property strings resolve; Alolan Vulpix and Hisuian Zorua retain their exact forms and level; invalid species/forms and incompatible regional forms reject.
+* Actual service grants preserve the inspected species, form, level, gender and stable aspects. Shiny/alpha chance outcomes are intentionally excluded from exact aspect equality because the normal rolls occur at confirmation.
+* Prior selected/locked players, uncertain pending receipts, duplicate requests and simulated reconnects cannot obtain a second starter. The original index-based Cobblemon handler cannot grant through the replacement.
+* Permission-checked administrator preview leaves party, prompt/pick/lock flags, starter UUID, active revision and receipts unchanged, including for an existing starter owner.
+* Real roster reload supports 15/16/20 entries and grants the final entry. A 21st entry rejects without changing the active or fallback roster. Reload invalidates an open grant session.
+* A `STARTER_CHOSEN` callback that changes the nonce or reloads the roster cannot continue a stale grant; cleanup restores normal granting.
+* Twenty-five confirmations queued on the actual server leave exactly one Pokémon. This is repeated/same-tick request handling, alongside the independent true concurrent ledger test above.
+
+The workflow requires `runs/gameTestServer/easierstarter-runtime-evidence.json`, `passed: true`, and more than 350 assertions. These are acceptance gates, not a reported assertion total for a completed run.
+
+### Rendered modded client over real TCP
+
+[hosted_client.py](../scripts/hosted_client.py) starts a disposable dedicated server and an actual modded Minecraft client under Xvfb with Mesa software OpenGL. This path uses NeoForge payload registration, real serialization and loopback TCP. It uses a synthetic three-region roster assembled from the preserved source properties; the last entry is Alolan Vulpix for 15/16 entries and Hisuian Zorua for 20 entries.
+
+| Requested entries | Requested GUI scales | Physical window |
+| --- | --- | --- |
+| 15, 16, 20 | 1, 2, 3 | 1280×720 |
+| 15, 16, 20 | 4 | 1920×1080 |
+| 20 | 2 | 640×480 |
+
+These are **13 requested cases**. The probe checks that the requested scale actually took effect, scrolls to the final row, calls the real screen's mouse handlers at the visible card center, waits for the server's inspection response and model render frames, and saves a screenshot. A click below the visible grid must return no entry. It also checks interception of the original Cobblemon starter screen.
+
+After the final case, the probe sends a stale inspection token and requires rejection, reinspects the choice, clicks the actual confirmation buttons, and requires one success response. Two replayed confirmations and a new picker-open request after the pick must be rejected. A separate server observer checks the player's actual party and receipt on disconnect: exactly one Hisuian Zorua at level 10, with a matching starter UUID and committed receipt.
+
+This is automated input into a real rendered client, not physical mouse/keyboard operation by a person. Only the final 20-entry case grants through this TCP path; all 13 cases exercise preview/selection, and the server GameTests separately grant the last entry of 15/16/20-entry regions. This probe does not reconnect the real client after its grant; simulated reconnect and durable receipt checks are in the other layers.
+
+## Reading a run's artifacts
+
+| Artifact or path | Meaning |
+| --- | --- |
+| `easier-starter-tested-<commit>` | Uploaded only after every workflow gate passes; contains the distributable JAR and `verification.json` |
+| `build/verification.json` | JAR filename, byte size, SHA-256, exact source commit, run ID, target versions and source-config hash |
+| `easier-starter-evidence-<commit>` | Available reports, logs and screenshots, uploaded even when a run fails; its existence alone does not mean success |
+| `build/test-results/test/` and `build/reports/tests/test/` | JUnit XML and HTML results for that commit |
+| `runs/gameTestServer/easierstarter-runtime-evidence.json` | Actual-server/simulated-player result, assertion total and explicit checks |
+| `runs/client/ci-client/result.json` and adjacent PNG files | Rendered-client result, requested/completed case counts, effective dimensions/scales, inspected IDs/forms, messages and screenshots |
+| `runs/server/client-network-server-evidence.json` | Independent party/receipt verification for the real TCP client |
+| `build/client-probe-*.log`, runtime logs and crash reports | Diagnostics; inspect these when a required result is absent or failed |
+
+The workflow fingerprints the JAR only after all runtime gates and verifies that it contains the 16-group/153-entry preset, no CI helper classes, and no bundled Cobblemon classes. The Gradle JAR task also excludes the empty GameTest structure. The artifact is a test build, with no merge, release or instance installation performed by this workflow.
+
+## Production limits
+
+The test environment includes the pinned Minecraft/NeoForge/Cobblemon dependencies and their required runtime support. It does not reproduce every Unyielding mod, datapack, resource pack, shader or graphics driver. Automated screenshots and successful render frames provide evidence for the exercised cases; a human visual review is a separate result and should be reported as such.
+
+The addon installs its own Cobblemon starter handler and intercepts Cobblemon's normal client picker. It cannot promise compatibility with an unrelated mod that later replaces that handler or directly mutates Pokémon storage. No such behavior should be described as tested without inspecting and running that integration.
+
+Grant receipts deliberately block retries after an uncertain storage outcome. They prevent a repeated grant from being treated as a fresh eligible request, but they cannot form one atomic disk transaction with Cobblemon's independent asynchronous stores across abrupt power loss. An administrator must reconcile an uncertain receipt with actual party/PC data; this branch provides no player-reset command. Preserve existing receipts and player data.

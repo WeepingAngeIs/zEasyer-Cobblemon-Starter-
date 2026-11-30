@@ -245,8 +245,9 @@ public final class CobblemonAdapter {
 
     private static void checkIdentity(Descriptor expected, PokemonProperties props, Pokemon pokemon) {
         if (!expected.speciesId().equals(pokemon.getSpecies().getResourceIdentifier().toString())
-                || !expected.formName().equals(pokemon.getForm().getName())) {
-            throw new IllegalArgumentException("The resolved species/form differs from the preview; no starter was granted.");
+                || !expected.formName().equals(pokemon.getForm().getName())
+                || expected.level() != pokemon.getLevel()) {
+            throw new IllegalArgumentException("The resolved species, form or level differs from the preview; no starter was granted.");
         }
         checkRequestedForm(props, pokemon);
     }

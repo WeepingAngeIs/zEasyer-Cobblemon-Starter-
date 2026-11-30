@@ -95,6 +95,7 @@ public final class StarterGameTests {
             verifyCodec();
             verifyOriginalHandlerAndEligibility();
             verifySourceFormsAndDuplicates();
+            verifyEventLevelMutation();
             verifyReentrantInvalidation();
             verifyInheritedRandomChoice();
             verifyAdminPreview();
@@ -121,16 +122,20 @@ public final class StarterGameTests {
             check(partyIds(observer.player).isEmpty(), "Preparing all descriptors does not add any Pokémon");
             check(!CobblemonAdapter.playerData(observer.player).getStarterSelected(), "Preparing models does not select a starter");
             var alolan = CobblemonAdapter.describe("Vulpix Alolan level=10");
-            check(alolan.speciesId().equals("cobblemon:vulpix") && alolan.formName().equalsIgnoreCase("Alolan"),
-                    "Source Alolan Vulpix resolves to the Alolan form");
+            // Exact FormData names from the pinned 1.8.4 JAR species JSON differ
+            // from the adjective used by its feature/aspect property.
+            check(alolan.speciesId().equals("cobblemon:vulpix") && alolan.formName().equals("Alola")
+                            && alolan.aspects().contains("alolan"),
+                    "Source Alolan Vulpix must resolve to form Alola with aspect alolan; resolved " + alolan);
             var hisuian = CobblemonAdapter.describe("Zorua level=10 Hisuian");
-            check(hisuian.speciesId().equals("cobblemon:zorua") && hisuian.formName().equalsIgnoreCase("Hisuian"),
-                    "Source Hisuian Zorua resolves to the Hisuian form");
+            check(hisuian.speciesId().equals("cobblemon:zorua") && hisuian.formName().equals("Hisui")
+                            && hisuian.aspects().contains("hisuian"),
+                    "Source Hisuian Zorua must resolve to form Hisui with aspect hisuian; resolved " + hisuian);
             rejected(() -> CobblemonAdapter.describe("easierstarter_unknown_species level=10"), "Unknown species rejected");
             rejected(() -> CobblemonAdapter.describe("Vulpix form=unknown_form level=10"), "Unknown explicit form rejected");
             rejected(() -> CobblemonAdapter.describe("Vulpix UnknownForm level=10"), "Unknown bare form rejected");
             rejected(() -> CobblemonAdapter.describe("Pikachu Alolan level=10"), "Known regional form on incompatible species is rejected");
-            checks.add("All 153 source properties resolve against Cobblemon 1.8.4; forms, level ten, and invalid-species/form rejection checked.");
+            checks.add("All 153 source properties resolve against Cobblemon 1.8.4 at level ten. Pinned species data and runtime descriptors agree: Vulpix form Alola/aspect alolan, Zorua form Hisui/aspect hisuian. Invalid species/forms are rejected.");
         }
 
         private void verifyCodec() {
@@ -238,6 +243,53 @@ public final class StarterGameTests {
             service.request(actor.player, choose);
             check(partyIds(actor.player).equals(List.of(delivered)), "Repeated surprise confirmation cannot roll a second grant");
             checks.add("Inherited Paldea surprise option grants one entry from the preserved roster only after explicit confirmation and rejects a repeated confirmation.");
+        }
+
+        /** Event customization must not silently change the level shown in the inspected choice. */
+        private void verifyEventLevelMutation() throws Exception {
+            Roster.Region region = originalRoster.regions().getFirst();
+            Roster.Entry entry = region.entries().getLast();
+            MockClient actor = client(false);
+            StarterNetwork.Request choose = inspect(actor, region, entry);
+            UUID actorId = actor.player.getUUID();
+            int previewLevel = actor.lastOffer.entries().get(entry.id()).level();
+            var data = CobblemonAdapter.playerData(actor.player);
+            boolean promptedBefore = data.getStarterPrompted(), selectedBefore = data.getStarterSelected(), lockedBefore = data.getStarterLocked();
+            UUID starterBefore = data.getStarterUUID();
+            List<UUID> partyBefore = partyIds(actor.player);
+            int[] observedEvents = {0};
+            UUID[] changedCandidate = {null};
+            var subscription = CobblemonEvents.STARTER_CHOSEN.subscribe(
+                    (java.util.function.Consumer<StarterChosenEvent>) event -> {
+                        if (!event.getPlayer().getUUID().equals(actorId)) return;
+                        observedEvents[0]++;
+                        changedCandidate[0] = event.getPokemon().getUuid();
+                        event.getPokemon().setLevel(previewLevel + 1);
+                    });
+            try {
+                service.request(actor.player, choose);
+                check(observedEvents[0] == 1 && changedCandidate[0] != null,
+                        "Real scoped STARTER_CHOSEN listener changed the inspected candidate level");
+                check(partyBefore.equals(partyIds(actor.player))
+                                && !CobblemonAdapter.containsOwnedPokemon(actor.player, changedCandidate[0]),
+                        "Event level mutation inserts no Pokémon into party or PC");
+                check(promptedBefore == data.getStarterPrompted() && selectedBefore == data.getStarterSelected()
+                                && lockedBefore == data.getStarterLocked() && java.util.Objects.equals(starterBefore, data.getStarterUUID()),
+                        "Rejected event level mutation preserves every starter flag and UUID");
+                check(!service.ledger().blocked(actorId), "Event level mutation is rejected before a grant receipt is reserved");
+                service.request(actor.player, choose);
+                check(observedEvents[0] == 1 && partyBefore.equals(partyIds(actor.player))
+                                && !service.ledger().blocked(actorId),
+                        "Replayed confirmation cannot reuse the level-mutated candidate or reserve a receipt");
+            } finally {
+                CobblemonEvents.STARTER_CHOSEN.unsubscribe(subscription);
+            }
+            MockClient control = client(false);
+            StarterNetwork.Request fresh = inspect(control, region, entry);
+            PickerState inspected = control.lastOffer;
+            service.request(control.player, fresh);
+            verifyGranted(control, entry, inspected);
+            checks.add("A scoped real STARTER_CHOSEN listener changes the candidate level: confirmation and replay grant nothing, create no receipt, preserve starter state, and a normal control still grants the inspected level after listener cleanup.");
         }
 
         /** A synchronous starter listener can invalidate a request after its first authorization. */

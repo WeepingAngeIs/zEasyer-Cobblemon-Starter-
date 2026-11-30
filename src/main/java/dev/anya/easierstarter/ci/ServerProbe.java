@@ -33,7 +33,8 @@ public final class ServerProbe {
             boolean passed = data.getStarterSelected() && count == 1 && pokemon != null
                     && pokemon.getUuid().equals(receipt.pokemon()) && "COMMITTED".equals(receipt.state())
                     && "cobblemon:zorua".equals(pokemon.getSpecies().getResourceIdentifier().toString())
-                    && "Hisuian".equalsIgnoreCase(pokemon.getForm().getName()) && pokemon.getLevel() == 10;
+                    && "Hisui".equals(pokemon.getForm().getName()) && pokemon.getAspects().contains("hisuian")
+                    && pokemon.getLevel() == 10;
             result.put("passed", passed);
             result.put("mode", "Real NeoForge client connected over loopback TCP; server checks actual party and durable receipt on disconnect");
             result.put("partyCount", count);

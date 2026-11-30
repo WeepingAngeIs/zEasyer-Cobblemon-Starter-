@@ -36,17 +36,9 @@ jobs:
           assert actual==expected, actual
           print('Verified Cobblemon 1.8.4 SHA-512:',actual)
       - name: Run real Minecraft and Cobblemon server GameTests
+        id: runtime
+        continue-on-error: true
         run: gradle --no-daemon runGameTestServer
-      - name: Require completed runtime assertions
-        shell: python
-        run: |
-          import pathlib,json
-          p=pathlib.Path('runs/gameTestServer/easierstarter-runtime-evidence.json')
-          assert p.is_file(), 'Minecraft did not complete the runtime suite'
-          report=json.loads(p.read_text())
-          assert report['passed'] is True, report
-          assert report['assertions'] > 350, report
-          print(json.dumps(report,indent=2))
       - name: Prepare real client and server launches
         run: gradle --no-daemon -PclientProbe createClientLaunchScript createServerLaunchScript
       - name: Install virtual display for the rendered client
@@ -63,6 +55,17 @@ jobs:
           assert p.is_file(), 'No actual client/server party evidence'
           report=json.loads(p.read_text())
           assert report['passed'] is True, report
+          print(json.dumps(report,indent=2))
+      - name: Require completed runtime assertions
+        shell: python
+        run: |
+          import pathlib,json
+          p=pathlib.Path('runs/gameTestServer/easierstarter-runtime-evidence.json')
+          assert p.is_file(), 'Minecraft did not complete the runtime suite'
+          report=json.loads(p.read_text())
+          assert '${{ steps.runtime.outcome }}' == 'success', report
+          assert report['passed'] is True, report
+          assert report['assertions'] > 350, report
           print(json.dumps(report,indent=2))
       - name: Inspect and fingerprint distributable
         shell: python
