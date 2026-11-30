@@ -21,6 +21,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.2.1'
+          cache-read-only: false
       - name: Compile and run focused unit tests
         run: gradle --no-daemon test jar
       - name: Verify exact Cobblemon dependency

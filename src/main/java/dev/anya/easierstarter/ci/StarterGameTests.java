@@ -51,7 +51,8 @@ import net.neoforged.neoforge.network.registration.NetworkRegistry;
 public final class StarterGameTests {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
-    private StarterGameTests() {}
+    // The GameTest registry may instantiate the holder reflectively even for a static method.
+    public StarterGameTests() {}
 
     public static void register(RegisterGameTestsEvent event) {
         if (Boolean.getBoolean("easierstarter.ci")) event.register(StarterGameTests.class);
@@ -92,6 +93,7 @@ public final class StarterGameTests {
             verifyCodec();
             verifyOriginalHandlerAndEligibility();
             verifySourceFormsAndDuplicates();
+            verifyInheritedRandomChoice();
             verifyAdminPreview();
             verifyReloadAndRegionCaps();
             restoreRoster();
@@ -165,7 +167,21 @@ public final class StarterGameTests {
             check(service.sessions().get(prior.player.getUUID()) == null, "Prior-picked player cannot open a grant session");
             check(before.equals(partyIds(prior.player)), "Prior-picked player's exact party UUIDs remain intact");
             check(data.getStarterSelected() && existing.getUuid().equals(data.getStarterUUID()), "Prior starter selection and UUID remain intact");
+
+            MockClient uncertain = client(false);
+            UUID uncertainPlayer = uncertain.player.getUUID();
+            UUID reservedPokemon = UUID.randomUUID();
+            service.ledger().reserve(uncertainPlayer, reservedPokemon, service.rosterStore().active().revision(), "pending-ci-entry");
+            service.open(uncertain.player);
+            check(service.sessions().get(uncertainPlayer) == null, "Uncertain pending reservation blocks a new grant session");
+            check(partyIds(uncertain.player).isEmpty(), "Pending reservation alone never materializes a Pokémon");
+            uncertain.close();
+            MockClient retry = client(uncertainPlayer, false);
+            service.open(retry.player);
+            check(service.sessions().get(uncertainPlayer) == null, "Uncertain reservation stays blocked across simulated reconnect");
+            check("PENDING".equals(service.ledger().read(uncertainPlayer).state()), "Reconnection does not clear uncertainty");
             checks.add("Prior-picked and locked players stay protected, their existing party UUIDs are preserved, and the original index-based handler cannot grant.");
+            checks.add("A pending uncertain reservation blocks actual service entry before/after simulated reconnect without inventing a Pokémon.");
         }
 
         private void verifySourceFormsAndDuplicates() throws Exception {
@@ -193,7 +209,31 @@ public final class StarterGameTests {
                 check(new GrantLedger(helper.getLevel().getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
                         .resolve("data/easierstarter/claims")).blocked(playerUuid), "Recreated journal remains blocked after reconnect");
             }
-            checks.add("Actual Alolan Vulpix and Hisuian Zorua grants match the inspected form/level/aspects; duplicate confirmations and simulated reconnect keep one exact UUID.");
+            checks.add("Actual Alolan Vulpix and Hisuian Zorua grants match the inspected species, form, level and stable aspects; shiny/alpha chance outcomes are excluded from aspect equality because they roll at confirmation. Duplicate confirmations and simulated reconnect keep one exact UUID.");
+        }
+
+        private void verifyInheritedRandomChoice() throws Exception {
+            Roster.Region paldea = originalRoster.regions().getLast();
+            check(paldea.name().equals("Paldea") && paldea.randomStarter(), "Inherited Paldea random-starter option is enabled");
+            MockClient actor = client(false);
+            service.open(actor.player);
+            SessionGate.Session session = service.sessions().get(actor.player.getUUID());
+            check(session != null, "Random-choice player opens a session");
+            service.request(actor.player, request("RANDOM", session, paldea.id(), "__random__"));
+            actor.capture();
+            check(actor.lastOffer != null && "__random__".equals(actor.lastOffer.inspectedEntryId()), "Random request is explicitly marked as a surprise choice");
+            check(partyIds(actor.player).isEmpty(), "Requesting a random preview does not grant");
+            StarterNetwork.Request choose = new StarterNetwork.Request("CHOOSE", session.id(), session.revision(),
+                    paldea.id(), "__random__", actor.lastOffer.inspectionToken());
+            service.request(actor.player, choose);
+            UUID delivered = CobblemonAdapter.playerData(actor.player).getStarterUUID();
+            check(delivered != null && partyIds(actor.player).equals(List.of(delivered)), "Confirmed surprise grants exactly one Pokémon");
+            String chosenEntry = service.ledger().read(actor.player.getUUID()).entryId();
+            check(originalRoster.regions().stream().flatMap(r -> r.entries().stream()).anyMatch(e -> e.id().equals(chosenEntry)),
+                    "Surprise receipt identifies one entry from the preserved complete roster");
+            service.request(actor.player, choose);
+            check(partyIds(actor.player).equals(List.of(delivered)), "Repeated surprise confirmation cannot roll a second grant");
+            checks.add("Inherited Paldea surprise option grants one entry from the preserved roster only after explicit confirmation and rejects a repeated confirmation.");
         }
 
         private void verifyAdminPreview() throws Exception {
@@ -335,7 +375,13 @@ public final class StarterGameTests {
             check(expected.speciesId().equals(pokemon.getSpecies().getResourceIdentifier().toString()), "Granted species equals inspected species");
             check(expected.formName().equals(pokemon.getForm().getName()), "Granted form equals inspected form");
             check(expected.level() == pokemon.getLevel(), "Granted level equals inspected level");
-            check(expected.aspects().equals(Set.copyOf(pokemon.getAspects())), "Granted aspects equal inspected aspects");
+            check(stableAspects(expected.aspects()).equals(stableAspects(pokemon.getAspects())),
+                    "Granted stable aspects equal inspected aspects; deferred shiny/alpha rolls are permitted");
+        }
+
+        private Set<String> stableAspects(Set<String> aspects) {
+            return aspects.stream().filter(aspect -> !aspect.equals("shiny") && !aspect.equals("alpha"))
+                    .collect(java.util.stream.Collectors.toUnmodifiableSet());
         }
 
         private Roster sizedRoster(int count) {
@@ -410,6 +456,7 @@ public final class StarterGameTests {
             result.put("neoforge", "21.1.249");
             result.put("cobblemon", "1.8.4");
             result.put("mode", "Actual NeoForge/Cobblemon server, simulated connected players and Netty transport; no rendered client or human gameplay");
+            result.put("appearanceComparison", "Species, form, level, gender and other stable aspects are compared exactly. Shiny/alpha chance outcomes are deferred until confirmation and excluded from exact aspect equality.");
             result.put("assertions", assertions);
             result.put("checks", checks);
             result.put("failure", failure);
