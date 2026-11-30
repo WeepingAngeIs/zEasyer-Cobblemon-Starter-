@@ -1,0 +1,80 @@
+name: Hosted starter verification
+on:
+  push:
+    branches: ['codex/easier-starter-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: easier-starter-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.2.1'
+      - name: Compile and run focused unit tests
+        run: gradle --no-daemon test jar
+      - name: Verify exact Cobblemon dependency
+        shell: python
+        run: |
+          import os, pathlib, hashlib
+          root=pathlib.Path(os.environ['GRADLE_USER_HOME']) if 'GRADLE_USER_HOME' in os.environ else pathlib.Path.home()/'.gradle'
+          files=list(root.glob('caches/modules-2/files-2.1/maven.modrinth/cobblemon/xsVHrAsY/**/*.jar'))
+          assert len(files)==1, files
+          expected='060579fb8ac67ddd131c9cc9076ef512cda9e66e7a584c7c82326be9ef0cbb69ce6c99ff772aa78f990dc1b771bac02f3bbba68a9c7ff68c557009c64f733d04'
+          actual=hashlib.file_digest(files[0].open('rb'),'sha512').hexdigest()
+          assert actual==expected, actual
+          print('Verified Cobblemon 1.8.4 SHA-512:',actual)
+      - name: Run real Minecraft and Cobblemon server GameTests
+        run: gradle --no-daemon runGameTestServer
+      - name: Inspect and fingerprint distributable
+        shell: python
+        run: |
+          import pathlib, hashlib, zipfile, json, os
+          jars=list(pathlib.Path('build/libs').glob('*.jar'))
+          assert len(jars)==1,jars
+          jar=jars[0]
+          with zipfile.ZipFile(jar) as z:
+              assert z.testzip() is None
+              names=z.namelist()
+              assert not any(n.startswith('dev/anya/easierstarter/ci/') for n in names)
+              assert not any(n.startswith('com/cobblemon/') for n in names)
+              preset=json.loads(z.read('presets/unyielding.json'))
+              assert len(preset['regions'])==16
+              assert sum(len(r['entries']) for r in preset['regions'])==153
+          receipt={'file':jar.name,'sha256':hashlib.file_digest(jar.open('rb'),'sha256').hexdigest(),'bytes':jar.stat().st_size,'commit':os.environ['GITHUB_SHA'],'run_id':os.environ['GITHUB_RUN_ID'],'minecraft':'1.21.1','neoforge':'21.1.249','cobblemon':'1.8.4','source_starters_sha256':'591835a82ae1bfdc72ef8e07292eae6ea82cd9cd2c2f5971bc41263907d24e6d'}
+          pathlib.Path('build/verification.json').write_text(json.dumps(receipt,indent=2)+'\n')
+          print(json.dumps(receipt,indent=2))
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: easier-starter-tested-${{ github.sha }}
+          path: |
+            build/libs/*.jar
+            build/verification.json
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: easier-starter-evidence-${{ github.sha }}
+          path: |
+            build/reports/tests/
+            build/test-results/
+            run/logs/
+            runs/**/logs/
+            runs/**/easierstarter-runtime-evidence.json
+            run/easierstarter-runtime-evidence.json
+            build/verification.json
+            evidence/
+          if-no-files-found: warn
+          retention-days: 30

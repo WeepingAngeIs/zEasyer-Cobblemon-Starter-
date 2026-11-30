@@ -1,0 +1,289 @@
+{
+  "allowStarterOnJoin": true,
+  "promptStarterOnceOnly": true,
+  "useConfigStarters": true,
+  "starters": [
+      {
+      "name": "Kanto",
+      "order": -110,
+      "displayName": "cobblemon.starterselection.category.kanto",
+      "pokemon": [
+        "Voltorb level=10",
+        "Cubone level=10",
+        "Lickitung level=10",
+        "Koffing level=10",
+        "Rhyhorn level=10",
+        "Tangela level=10",
+        "Staryu level=10",
+        "Magikarp level=10",
+        "Eevee level=10",
+        "Omanyte level=10",
+        "Kabuto level=10",
+        "Aerodactyl level=10",
+        "Dratini level=10",
+        "Onix level=10",
+        "Vulpix level=10"
+      ],
+      "randomStarter": false
+    },
+    {
+      "name": "Kanto 2",
+      "order": -110,
+      "displayName": "cobblemon.starterselection.category.kanto",
+      "pokemon": [
+
+        "Oddish level=10",
+        "Diglett level=10",
+        "Growlithe level=10",
+        "Poliwag level=10",
+        "Abra level=10",
+        "Magnemite level=10",
+        "Farfetch'd level=10",
+        "Seel level=10",
+        "Grimer level=10",
+        "Gastly level=10",
+        "NidoranF level=10",
+        "NidoranM level=10"
+      ],
+      "randomStarter": false
+    },
+    {
+      "name": "Johto",
+      "order": -109,
+      "displayName": "cobblemon.starterselection.category.johto",
+      "pokemon": [
+        "Pichu level=10",
+        "Cleffa level=10",
+        "Igglybuff level=10",
+        "Togepi level=10",
+        "Mareep level=10",
+        "Bellossom level=10",
+        "Hoppip level=10",
+        "Sunkern level=10",
+        "Wooper level=10",
+        "Murkrow level=10",
+        "Misdreavus level=10",
+        "Girafarig level=10"
+      ],
+      "randomStarter": false
+    },
+    {
+      "name": "Johto 2",
+      "order": -109,
+      "displayName": "cobblemon.starterselection.category.johto",
+      "pokemon": [
+        "Dunsparce level=10",
+        "Gligar level=10",
+        "Snubbull level=10",
+        "Shuckle level=10",
+        "Teddiursa level=10",
+        "Slugma level=10",
+        "Corsola level=10",
+        "Delibird level=10",
+        "Skarmory level=10",
+        "Houndour level=10",
+        "Phanpy level=10",
+        "Smeargle level=10"
+      ],
+      "randomStarter": false
+    },
+    {
+      "name": "Johto 3",
+      "order": -109,
+      "displayName": "cobblemon.starterselection.category.johto",
+      "pokemon": [
+        "Tyrogue level=10",
+        "Smoochum level=10",
+        "Elekid level=10",
+        "Magby level=10",
+        "Miltank level=10",
+        "Larvitar level=10"
+      ],
+      "randomStarter": false
+    },
+    {
+      "name": "Hoenn",
+      "order": -108,
+      "displayName": "cobblemon.starterselection.category.hoenn",
+      "pokemon": [
+        "Poochyena level=10",
+        "Beautifly level=10",
+        "Ralts level=10",
+        "Masquerain level=10",
+        "Breloom level=10",
+        "Slaking level=10",
+        "Shedinja level=10",
+        "Hariyama level=10",
+        "Azurill level=10",
+        "Skitty level=10",
+        "Aron level=10",
+        "Plusle level=10"
+      ],
+      "randomStarter": false
+    },
+    {
+      "name": "Hoenn 2",
+      "order": -108,
+      "displayName": "cobblemon.starterselection.category.hoenn",
+      "pokemon": [
+        "Minun level=10",
+        "Carvanha level=10",
+        "Wailord level=10",
+        "Torkoal level=10",
+        "Spoink level=10",
+        "Spinda level=10",
+        "Cacnea level=10",
+        "Lunatone level=10",
+        "Solrock level=10",
+        "Barboach level=10",
+        "Lileep level=10",
+        "Anorith level=10"
+      ],
+      "randomStarter": false
+    },
+    {
+      "name": "Hoenn 3",
+      "order": -108,
+      "displayName": "cobblemon.starterselection.category.hoenn",
+      "pokemon": [
+        "Shuppet level=10",
+        "Duskull level=10",
+        "Wynaut level=10",
+        "Snorunt level=10",
+        "Spheal level=10",
+        "Luvdisc level=10"
+      ],
+      "randomStarter": false
+    },
+    {
+      "name": "Sinnoh",
+      "order": -107,
+      "displayName": "cobblemon.starterselection.category.sinnoh",
+      "pokemon": [
+        "Bidoof level=10",
+        "Shinx level=10",
+        "Cranidos level=10",
+        "Combee level=10",
+        "Drifloon level=10",
+        "Buneary level=10",
+        "Bonsly level=10",
+        "mimejr level=10",
+        "Happiny level=10"
+      ],
+      "randomStarter": false
+    },
+    {
+      "name": "Sinnoh 2",
+      "order": -107,
+      "displayName": "cobblemon.starterselection.category.sinnoh",
+      "pokemon": [
+        "Spiritomb level=10",
+        "Munchlax level=10",
+        "Finneon level=10",
+        "Mantyke level=10",
+        "Snover level=10"
+      ],
+      "randomStarter": false
+    },
+    {
+      "name": "Unova",
+      "order": -106,
+      "displayName": "cobblemon.starterselection.category.unova",
+      "pokemon": [
+        "Blitzle level=10",
+        "Woobat level=10",
+        "Tympole level=10",
+        "Sewaddle level=10",
+        "Cottonee level=10",
+        "Petilil level=10",
+        "Sandile level=10",
+        "Trubbish level=10",
+        "Zorua level=10"
+      ],
+      "randomStarter": false
+    },
+    {
+      "name": "Unova2",
+      "order": -106,
+      "displayName": "cobblemon.starterselection.category.unova",
+      "pokemon": [
+        "Minccino level=10",
+        "Gothita level=10",
+        "Vanillite level=10",
+        "Emolga level=10",
+        "Amoonguss level=10",
+        "Joltik level=10",
+        "Tynamo level=10",
+        "Litwick level=10",
+        "Cubchoo level=10"
+      ],
+      "randomStarter": false
+    },
+    {
+      "name": "Kalos",
+      "order": -105,
+      "displayName": "cobblemon.starterselection.category.kalos",
+      "pokemon": [
+        "Flabebe level=10",
+        "Pancham level=10",
+        "Espurr level=10",
+        "Spritzee level=10",
+        "Swirlix level=10",
+        "Inkay level=10",
+        "Tyrunt level=10",
+        "Amaura level=10",
+        "Carbink level=10",
+        "Pumpkaboo level=10"
+      ],
+      "randomStarter": false
+    },
+    {
+      "name": "Alola",
+      "order": -104,
+      "displayName": "cobblemon.starterselection.category.alola",
+      "pokemon": [
+        "Vulpix Alolan level=10",
+        "Cutiefly level=10",
+        "Rockruff level=10",
+        "Mareanie level=10",
+        "Lurantis level=10",
+        "Stufful level=10",
+        "Bounsweet level=10",
+        "Komala level=10",
+        "Togedemaru level=10"
+      ],
+      "randomStarter": false
+    },
+    {
+      "name": "Galar",
+      "order": -103,
+      "displayName": "cobblemon.starterselection.category.galar",
+      "pokemon": [
+        "Applin level=10",
+        "Toxel level=10",
+        "Sinistea level=10",
+        "Impidimp level=10",
+        "Milcery level=10",
+        "Morpeko level=10",
+        "Zorua level=10 Hisuian"
+      ],
+      "randomStarter": false
+    },
+    {
+      "name": "Paldea",
+      "order": -101,
+      "displayName": "cobblemon.starterselection.category.paldea",
+      "pokemon": [
+        "Pawmi level=10",
+        "Nacli level=10",
+        "Wattrel level=10",
+        "Capsakid level=10",
+        "Flittle level=10",
+        "Finizen level=10",
+        "Cetoddle level=10",
+        "Tatsugiri level=10"
+      ],
+      "randomStarter": true
+    }
+  ]
+}

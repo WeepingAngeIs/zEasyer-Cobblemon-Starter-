@@ -1,0 +1,28 @@
+{
+  "preset": "Cobblemon Unyielding supplied starter configuration",
+  "sourcePath": "overrides/config/cobblemon/starters.json",
+  "sourceConfigSha256": "591835a82ae1bfdc72ef8e07292eae6ea82cd9cd2c2f5971bc41263907d24e6d",
+  "sourceArchiveCopies": [
+    {
+      "filename": "Cobblemon Unyielding-1.0.14.zip",
+      "sha256": "e8ca8063be848a7e7658eb7bc8cd0dc08da06cf5b8e33f7fe7e3ddac23f5e0a0",
+      "configuration": "byte-identical to 1.0.15"
+    },
+    {
+      "filename": "Cobblemon Unyielding-1.0.15.zip",
+      "sha256": "a8675046c89baef05428269218160e121f1452e7bf6c7ce07f1cb1b171dcc27e",
+      "configuration": "byte-identical to 1.0.14"
+    }
+  ],
+  "minecraftVersion": "1.21.1",
+  "cobblemonVersion": "1.8.4",
+  "regionCount": 16,
+  "starterCount": 153,
+  "migration": "Original list order, name, order, displayName, randomStarter, top-level flags, and every raw Pokemon property string are retained exactly. Explicit stable region and entry IDs and schemaVersion are the only additions; starters/pokemon arrays are named regions/entries in the editable addon schema.",
+  "verification": "SourceMappingTest compares every region and entry to the byte-for-byte source config in evidence/source/starters.json; hosted test result is recorded separately.",
+  "notes": [
+    "Paldea randomStarter=true is intentional and inherited from the source.",
+    "Alolan Vulpix and Hisuian Zorua property strings are copied without normalization.",
+    "No regional starter defaults were substituted."
+  ]
+}

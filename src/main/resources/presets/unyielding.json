@@ -1,0 +1,764 @@
+{
+  "schemaVersion": 1,
+  "allowStarterOnJoin": true,
+  "promptStarterOnceOnly": true,
+  "useConfigStarters": true,
+  "regions": [
+    {
+      "id": "region-kanto",
+      "name": "Kanto",
+      "order": -110,
+      "displayName": "cobblemon.starterselection.category.kanto",
+      "randomStarter": false,
+      "entries": [
+        {
+          "id": "kanto-voltorb",
+          "properties": "Voltorb level=10"
+        },
+        {
+          "id": "kanto-cubone",
+          "properties": "Cubone level=10"
+        },
+        {
+          "id": "kanto-lickitung",
+          "properties": "Lickitung level=10"
+        },
+        {
+          "id": "kanto-koffing",
+          "properties": "Koffing level=10"
+        },
+        {
+          "id": "kanto-rhyhorn",
+          "properties": "Rhyhorn level=10"
+        },
+        {
+          "id": "kanto-tangela",
+          "properties": "Tangela level=10"
+        },
+        {
+          "id": "kanto-staryu",
+          "properties": "Staryu level=10"
+        },
+        {
+          "id": "kanto-magikarp",
+          "properties": "Magikarp level=10"
+        },
+        {
+          "id": "kanto-eevee",
+          "properties": "Eevee level=10"
+        },
+        {
+          "id": "kanto-omanyte",
+          "properties": "Omanyte level=10"
+        },
+        {
+          "id": "kanto-kabuto",
+          "properties": "Kabuto level=10"
+        },
+        {
+          "id": "kanto-aerodactyl",
+          "properties": "Aerodactyl level=10"
+        },
+        {
+          "id": "kanto-dratini",
+          "properties": "Dratini level=10"
+        },
+        {
+          "id": "kanto-onix",
+          "properties": "Onix level=10"
+        },
+        {
+          "id": "kanto-vulpix",
+          "properties": "Vulpix level=10"
+        }
+      ]
+    },
+    {
+      "id": "region-kanto-2",
+      "name": "Kanto 2",
+      "order": -110,
+      "displayName": "cobblemon.starterselection.category.kanto",
+      "randomStarter": false,
+      "entries": [
+        {
+          "id": "kanto-2-oddish",
+          "properties": "Oddish level=10"
+        },
+        {
+          "id": "kanto-2-diglett",
+          "properties": "Diglett level=10"
+        },
+        {
+          "id": "kanto-2-growlithe",
+          "properties": "Growlithe level=10"
+        },
+        {
+          "id": "kanto-2-poliwag",
+          "properties": "Poliwag level=10"
+        },
+        {
+          "id": "kanto-2-abra",
+          "properties": "Abra level=10"
+        },
+        {
+          "id": "kanto-2-magnemite",
+          "properties": "Magnemite level=10"
+        },
+        {
+          "id": "kanto-2-farfetch-d",
+          "properties": "Farfetch'd level=10"
+        },
+        {
+          "id": "kanto-2-seel",
+          "properties": "Seel level=10"
+        },
+        {
+          "id": "kanto-2-grimer",
+          "properties": "Grimer level=10"
+        },
+        {
+          "id": "kanto-2-gastly",
+          "properties": "Gastly level=10"
+        },
+        {
+          "id": "kanto-2-nidoranf",
+          "properties": "NidoranF level=10"
+        },
+        {
+          "id": "kanto-2-nidoranm",
+          "properties": "NidoranM level=10"
+        }
+      ]
+    },
+    {
+      "id": "region-johto",
+      "name": "Johto",
+      "order": -109,
+      "displayName": "cobblemon.starterselection.category.johto",
+      "randomStarter": false,
+      "entries": [
+        {
+          "id": "johto-pichu",
+          "properties": "Pichu level=10"
+        },
+        {
+          "id": "johto-cleffa",
+          "properties": "Cleffa level=10"
+        },
+        {
+          "id": "johto-igglybuff",
+          "properties": "Igglybuff level=10"
+        },
+        {
+          "id": "johto-togepi",
+          "properties": "Togepi level=10"
+        },
+        {
+          "id": "johto-mareep",
+          "properties": "Mareep level=10"
+        },
+        {
+          "id": "johto-bellossom",
+          "properties": "Bellossom level=10"
+        },
+        {
+          "id": "johto-hoppip",
+          "properties": "Hoppip level=10"
+        },
+        {
+          "id": "johto-sunkern",
+          "properties": "Sunkern level=10"
+        },
+        {
+          "id": "johto-wooper",
+          "properties": "Wooper level=10"
+        },
+        {
+          "id": "johto-murkrow",
+          "properties": "Murkrow level=10"
+        },
+        {
+          "id": "johto-misdreavus",
+          "properties": "Misdreavus level=10"
+        },
+        {
+          "id": "johto-girafarig",
+          "properties": "Girafarig level=10"
+        }
+      ]
+    },
+    {
+      "id": "region-johto-2",
+      "name": "Johto 2",
+      "order": -109,
+      "displayName": "cobblemon.starterselection.category.johto",
+      "randomStarter": false,
+      "entries": [
+        {
+          "id": "johto-2-dunsparce",
+          "properties": "Dunsparce level=10"
+        },
+        {
+          "id": "johto-2-gligar",
+          "properties": "Gligar level=10"
+        },
+        {
+          "id": "johto-2-snubbull",
+          "properties": "Snubbull level=10"
+        },
+        {
+          "id": "johto-2-shuckle",
+          "properties": "Shuckle level=10"
+        },
+        {
+          "id": "johto-2-teddiursa",
+          "properties": "Teddiursa level=10"
+        },
+        {
+          "id": "johto-2-slugma",
+          "properties": "Slugma level=10"
+        },
+        {
+          "id": "johto-2-corsola",
+          "properties": "Corsola level=10"
+        },
+        {
+          "id": "johto-2-delibird",
+          "properties": "Delibird level=10"
+        },
+        {
+          "id": "johto-2-skarmory",
+          "properties": "Skarmory level=10"
+        },
+        {
+          "id": "johto-2-houndour",
+          "properties": "Houndour level=10"
+        },
+        {
+          "id": "johto-2-phanpy",
+          "properties": "Phanpy level=10"
+        },
+        {
+          "id": "johto-2-smeargle",
+          "properties": "Smeargle level=10"
+        }
+      ]
+    },
+    {
+      "id": "region-johto-3",
+      "name": "Johto 3",
+      "order": -109,
+      "displayName": "cobblemon.starterselection.category.johto",
+      "randomStarter": false,
+      "entries": [
+        {
+          "id": "johto-3-tyrogue",
+          "properties": "Tyrogue level=10"
+        },
+        {
+          "id": "johto-3-smoochum",
+          "properties": "Smoochum level=10"
+        },
+        {
+          "id": "johto-3-elekid",
+          "properties": "Elekid level=10"
+        },
+        {
+          "id": "johto-3-magby",
+          "properties": "Magby level=10"
+        },
+        {
+          "id": "johto-3-miltank",
+          "properties": "Miltank level=10"
+        },
+        {
+          "id": "johto-3-larvitar",
+          "properties": "Larvitar level=10"
+        }
+      ]
+    },
+    {
+      "id": "region-hoenn",
+      "name": "Hoenn",
+      "order": -108,
+      "displayName": "cobblemon.starterselection.category.hoenn",
+      "randomStarter": false,
+      "entries": [
+        {
+          "id": "hoenn-poochyena",
+          "properties": "Poochyena level=10"
+        },
+        {
+          "id": "hoenn-beautifly",
+          "properties": "Beautifly level=10"
+        },
+        {
+          "id": "hoenn-ralts",
+          "properties": "Ralts level=10"
+        },
+        {
+          "id": "hoenn-masquerain",
+          "properties": "Masquerain level=10"
+        },
+        {
+          "id": "hoenn-breloom",
+          "properties": "Breloom level=10"
+        },
+        {
+          "id": "hoenn-slaking",
+          "properties": "Slaking level=10"
+        },
+        {
+          "id": "hoenn-shedinja",
+          "properties": "Shedinja level=10"
+        },
+        {
+          "id": "hoenn-hariyama",
+          "properties": "Hariyama level=10"
+        },
+        {
+          "id": "hoenn-azurill",
+          "properties": "Azurill level=10"
+        },
+        {
+          "id": "hoenn-skitty",
+          "properties": "Skitty level=10"
+        },
+        {
+          "id": "hoenn-aron",
+          "properties": "Aron level=10"
+        },
+        {
+          "id": "hoenn-plusle",
+          "properties": "Plusle level=10"
+        }
+      ]
+    },
+    {
+      "id": "region-hoenn-2",
+      "name": "Hoenn 2",
+      "order": -108,
+      "displayName": "cobblemon.starterselection.category.hoenn",
+      "randomStarter": false,
+      "entries": [
+        {
+          "id": "hoenn-2-minun",
+          "properties": "Minun level=10"
+        },
+        {
+          "id": "hoenn-2-carvanha",
+          "properties": "Carvanha level=10"
+        },
+        {
+          "id": "hoenn-2-wailord",
+          "properties": "Wailord level=10"
+        },
+        {
+          "id": "hoenn-2-torkoal",
+          "properties": "Torkoal level=10"
+        },
+        {
+          "id": "hoenn-2-spoink",
+          "properties": "Spoink level=10"
+        },
+        {
+          "id": "hoenn-2-spinda",
+          "properties": "Spinda level=10"
+        },
+        {
+          "id": "hoenn-2-cacnea",
+          "properties": "Cacnea level=10"
+        },
+        {
+          "id": "hoenn-2-lunatone",
+          "properties": "Lunatone level=10"
+        },
+        {
+          "id": "hoenn-2-solrock",
+          "properties": "Solrock level=10"
+        },
+        {
+          "id": "hoenn-2-barboach",
+          "properties": "Barboach level=10"
+        },
+        {
+          "id": "hoenn-2-lileep",
+          "properties": "Lileep level=10"
+        },
+        {
+          "id": "hoenn-2-anorith",
+          "properties": "Anorith level=10"
+        }
+      ]
+    },
+    {
+      "id": "region-hoenn-3",
+      "name": "Hoenn 3",
+      "order": -108,
+      "displayName": "cobblemon.starterselection.category.hoenn",
+      "randomStarter": false,
+      "entries": [
+        {
+          "id": "hoenn-3-shuppet",
+          "properties": "Shuppet level=10"
+        },
+        {
+          "id": "hoenn-3-duskull",
+          "properties": "Duskull level=10"
+        },
+        {
+          "id": "hoenn-3-wynaut",
+          "properties": "Wynaut level=10"
+        },
+        {
+          "id": "hoenn-3-snorunt",
+          "properties": "Snorunt level=10"
+        },
+        {
+          "id": "hoenn-3-spheal",
+          "properties": "Spheal level=10"
+        },
+        {
+          "id": "hoenn-3-luvdisc",
+          "properties": "Luvdisc level=10"
+        }
+      ]
+    },
+    {
+      "id": "region-sinnoh",
+      "name": "Sinnoh",
+      "order": -107,
+      "displayName": "cobblemon.starterselection.category.sinnoh",
+      "randomStarter": false,
+      "entries": [
+        {
+          "id": "sinnoh-bidoof",
+          "properties": "Bidoof level=10"
+        },
+        {
+          "id": "sinnoh-shinx",
+          "properties": "Shinx level=10"
+        },
+        {
+          "id": "sinnoh-cranidos",
+          "properties": "Cranidos level=10"
+        },
+        {
+          "id": "sinnoh-combee",
+          "properties": "Combee level=10"
+        },
+        {
+          "id": "sinnoh-drifloon",
+          "properties": "Drifloon level=10"
+        },
+        {
+          "id": "sinnoh-buneary",
+          "properties": "Buneary level=10"
+        },
+        {
+          "id": "sinnoh-bonsly",
+          "properties": "Bonsly level=10"
+        },
+        {
+          "id": "sinnoh-mimejr",
+          "properties": "mimejr level=10"
+        },
+        {
+          "id": "sinnoh-happiny",
+          "properties": "Happiny level=10"
+        }
+      ]
+    },
+    {
+      "id": "region-sinnoh-2",
+      "name": "Sinnoh 2",
+      "order": -107,
+      "displayName": "cobblemon.starterselection.category.sinnoh",
+      "randomStarter": false,
+      "entries": [
+        {
+          "id": "sinnoh-2-spiritomb",
+          "properties": "Spiritomb level=10"
+        },
+        {
+          "id": "sinnoh-2-munchlax",
+          "properties": "Munchlax level=10"
+        },
+        {
+          "id": "sinnoh-2-finneon",
+          "properties": "Finneon level=10"
+        },
+        {
+          "id": "sinnoh-2-mantyke",
+          "properties": "Mantyke level=10"
+        },
+        {
+          "id": "sinnoh-2-snover",
+          "properties": "Snover level=10"
+        }
+      ]
+    },
+    {
+      "id": "region-unova",
+      "name": "Unova",
+      "order": -106,
+      "displayName": "cobblemon.starterselection.category.unova",
+      "randomStarter": false,
+      "entries": [
+        {
+          "id": "unova-blitzle",
+          "properties": "Blitzle level=10"
+        },
+        {
+          "id": "unova-woobat",
+          "properties": "Woobat level=10"
+        },
+        {
+          "id": "unova-tympole",
+          "properties": "Tympole level=10"
+        },
+        {
+          "id": "unova-sewaddle",
+          "properties": "Sewaddle level=10"
+        },
+        {
+          "id": "unova-cottonee",
+          "properties": "Cottonee level=10"
+        },
+        {
+          "id": "unova-petilil",
+          "properties": "Petilil level=10"
+        },
+        {
+          "id": "unova-sandile",
+          "properties": "Sandile level=10"
+        },
+        {
+          "id": "unova-trubbish",
+          "properties": "Trubbish level=10"
+        },
+        {
+          "id": "unova-zorua",
+          "properties": "Zorua level=10"
+        }
+      ]
+    },
+    {
+      "id": "region-unova2",
+      "name": "Unova2",
+      "order": -106,
+      "displayName": "cobblemon.starterselection.category.unova",
+      "randomStarter": false,
+      "entries": [
+        {
+          "id": "unova2-minccino",
+          "properties": "Minccino level=10"
+        },
+        {
+          "id": "unova2-gothita",
+          "properties": "Gothita level=10"
+        },
+        {
+          "id": "unova2-vanillite",
+          "properties": "Vanillite level=10"
+        },
+        {
+          "id": "unova2-emolga",
+          "properties": "Emolga level=10"
+        },
+        {
+          "id": "unova2-amoonguss",
+          "properties": "Amoonguss level=10"
+        },
+        {
+          "id": "unova2-joltik",
+          "properties": "Joltik level=10"
+        },
+        {
+          "id": "unova2-tynamo",
+          "properties": "Tynamo level=10"
+        },
+        {
+          "id": "unova2-litwick",
+          "properties": "Litwick level=10"
+        },
+        {
+          "id": "unova2-cubchoo",
+          "properties": "Cubchoo level=10"
+        }
+      ]
+    },
+    {
+      "id": "region-kalos",
+      "name": "Kalos",
+      "order": -105,
+      "displayName": "cobblemon.starterselection.category.kalos",
+      "randomStarter": false,
+      "entries": [
+        {
+          "id": "kalos-flabebe",
+          "properties": "Flabebe level=10"
+        },
+        {
+          "id": "kalos-pancham",
+          "properties": "Pancham level=10"
+        },
+        {
+          "id": "kalos-espurr",
+          "properties": "Espurr level=10"
+        },
+        {
+          "id": "kalos-spritzee",
+          "properties": "Spritzee level=10"
+        },
+        {
+          "id": "kalos-swirlix",
+          "properties": "Swirlix level=10"
+        },
+        {
+          "id": "kalos-inkay",
+          "properties": "Inkay level=10"
+        },
+        {
+          "id": "kalos-tyrunt",
+          "properties": "Tyrunt level=10"
+        },
+        {
+          "id": "kalos-amaura",
+          "properties": "Amaura level=10"
+        },
+        {
+          "id": "kalos-carbink",
+          "properties": "Carbink level=10"
+        },
+        {
+          "id": "kalos-pumpkaboo",
+          "properties": "Pumpkaboo level=10"
+        }
+      ]
+    },
+    {
+      "id": "region-alola",
+      "name": "Alola",
+      "order": -104,
+      "displayName": "cobblemon.starterselection.category.alola",
+      "randomStarter": false,
+      "entries": [
+        {
+          "id": "alola-vulpix-alolan",
+          "properties": "Vulpix Alolan level=10"
+        },
+        {
+          "id": "alola-cutiefly",
+          "properties": "Cutiefly level=10"
+        },
+        {
+          "id": "alola-rockruff",
+          "properties": "Rockruff level=10"
+        },
+        {
+          "id": "alola-mareanie",
+          "properties": "Mareanie level=10"
+        },
+        {
+          "id": "alola-lurantis",
+          "properties": "Lurantis level=10"
+        },
+        {
+          "id": "alola-stufful",
+          "properties": "Stufful level=10"
+        },
+        {
+          "id": "alola-bounsweet",
+          "properties": "Bounsweet level=10"
+        },
+        {
+          "id": "alola-komala",
+          "properties": "Komala level=10"
+        },
+        {
+          "id": "alola-togedemaru",
+          "properties": "Togedemaru level=10"
+        }
+      ]
+    },
+    {
+      "id": "region-galar",
+      "name": "Galar",
+      "order": -103,
+      "displayName": "cobblemon.starterselection.category.galar",
+      "randomStarter": false,
+      "entries": [
+        {
+          "id": "galar-applin",
+          "properties": "Applin level=10"
+        },
+        {
+          "id": "galar-toxel",
+          "properties": "Toxel level=10"
+        },
+        {
+          "id": "galar-sinistea",
+          "properties": "Sinistea level=10"
+        },
+        {
+          "id": "galar-impidimp",
+          "properties": "Impidimp level=10"
+        },
+        {
+          "id": "galar-milcery",
+          "properties": "Milcery level=10"
+        },
+        {
+          "id": "galar-morpeko",
+          "properties": "Morpeko level=10"
+        },
+        {
+          "id": "galar-zorua-hisuian",
+          "properties": "Zorua level=10 Hisuian"
+        }
+      ]
+    },
+    {
+      "id": "region-paldea",
+      "name": "Paldea",
+      "order": -101,
+      "displayName": "cobblemon.starterselection.category.paldea",
+      "randomStarter": true,
+      "entries": [
+        {
+          "id": "paldea-pawmi",
+          "properties": "Pawmi level=10"
+        },
+        {
+          "id": "paldea-nacli",
+          "properties": "Nacli level=10"
+        },
+        {
+          "id": "paldea-wattrel",
+          "properties": "Wattrel level=10"
+        },
+        {
+          "id": "paldea-capsakid",
+          "properties": "Capsakid level=10"
+        },
+        {
+          "id": "paldea-flittle",
+          "properties": "Flittle level=10"
+        },
+        {
+          "id": "paldea-finizen",
+          "properties": "Finizen level=10"
+        },
+        {
+          "id": "paldea-cetoddle",
+          "properties": "Cetoddle level=10"
+        },
+        {
+          "id": "paldea-tatsugiri",
+          "properties": "Tatsugiri level=10"
+        }
+      ]
+    }
+  ]
+}

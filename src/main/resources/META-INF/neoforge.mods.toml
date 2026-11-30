@@ -1,0 +1,27 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="All Rights Reserved"
+[[mods]]
+modId="easierstarter"
+version="0.1.0-beta.1"
+displayName="Easier Cobblemon Starter"
+authors="anya6666"
+description='''Unyielding's preserved starter preset, a scrolling picker, validated reloads, and server-authoritative selection.'''
+[[dependencies.easierstarter]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1]"
+ordering="NONE"
+side="BOTH"
+[[dependencies.easierstarter]]
+modId="neoforge"
+type="required"
+versionRange="[21.1.249,21.2)"
+ordering="NONE"
+side="BOTH"
+[[dependencies.easierstarter]]
+modId="cobblemon"
+type="required"
+versionRange="[1.8.4]"
+ordering="AFTER"
+side="BOTH"

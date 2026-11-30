@@ -1,0 +1,47 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.149'
+}
+group = 'dev.anya.easierstarter'
+version = '0.1.0-beta.1'
+base { archivesName = 'Easier-Cobblemon-Starter' }
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+repositories {
+    mavenCentral()
+    maven { url = 'https://api.modrinth.com/maven'; content { includeGroup 'maven.modrinth' } }
+}
+neoForge {
+    version = '21.1.249'
+    runs {
+        client { client() }
+        server { server(); programArgument '--nogui' }
+        gameTestServer {
+            type = 'gameTestServer'
+            systemProperty 'neoforge.enabledGameTestNamespaces', 'easierstarter'
+            systemProperty 'easierstarter.ci', 'true'
+        }
+        configureEach { logLevel = org.slf4j.event.Level.INFO }
+    }
+    mods { easierstarter { sourceSet sourceSets.main } }
+}
+dependencies {
+    implementation 'maven.modrinth:cobblemon:xsVHrAsY'
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.2.20'
+    runtimeOnly 'maven.modrinth:kotlin-for-forge:uhJhCT7X'
+    testImplementation platform('org.junit:junit-bom:5.13.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+tasks.named('test') {
+    useJUnitPlatform()
+    testLogging { events 'passed', 'skipped', 'failed' }
+    systemProperty 'projectDir', project.projectDir.absolutePath
+}
+tasks.named('jar') {
+    manifest { attributes 'Implementation-Version': project.version }
+    reproducibleFileOrder = true
+    preserveFileTimestamps = false
+    exclude 'dev/anya/easierstarter/ci/**'
+    exclude 'data/easierstarter/structure/empty.nbt'
+}
