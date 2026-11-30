@@ -6,5 +6,11 @@ import net.neoforged.fml.common.Mod;
 
 @Mod(value = EasierStarter.MOD_ID, dist = Dist.CLIENT)
 public final class EasierStarterClient {
-    public EasierStarterClient() { ClientHooks.initialize(); }
+    public EasierStarterClient() {
+        ClientHooks.initialize();
+        if (Boolean.getBoolean("easierstarter.ci.client")) {
+            try { Class.forName("dev.anya.easierstarter.ci.ClientProbe").getMethod("initialize").invoke(null); }
+            catch (ReflectiveOperationException e) { throw new IllegalStateException("CI client probe unavailable", e); }
+        }
+    }
 }

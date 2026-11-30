@@ -1,6 +1,8 @@
 package dev.anya.easierstarter.ci;
 
 import com.cobblemon.mod.common.Cobblemon;
+import com.cobblemon.mod.common.api.events.CobblemonEvents;
+import com.cobblemon.mod.common.api.events.starter.StarterChosenEvent;
 import com.cobblemon.mod.common.pokemon.Pokemon;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -93,6 +95,7 @@ public final class StarterGameTests {
             verifyCodec();
             verifyOriginalHandlerAndEligibility();
             verifySourceFormsAndDuplicates();
+            verifyReentrantInvalidation();
             verifyInheritedRandomChoice();
             verifyAdminPreview();
             verifyReloadAndRegionCaps();
@@ -126,6 +129,7 @@ public final class StarterGameTests {
             rejected(() -> CobblemonAdapter.describe("easierstarter_unknown_species level=10"), "Unknown species rejected");
             rejected(() -> CobblemonAdapter.describe("Vulpix form=unknown_form level=10"), "Unknown explicit form rejected");
             rejected(() -> CobblemonAdapter.describe("Vulpix UnknownForm level=10"), "Unknown bare form rejected");
+            rejected(() -> CobblemonAdapter.describe("Pikachu Alolan level=10"), "Known regional form on incompatible species is rejected");
             checks.add("All 153 source properties resolve against Cobblemon 1.8.4; forms, level ten, and invalid-species/form rejection checked.");
         }
 
@@ -234,6 +238,59 @@ public final class StarterGameTests {
             service.request(actor.player, choose);
             check(partyIds(actor.player).equals(List.of(delivered)), "Repeated surprise confirmation cannot roll a second grant");
             checks.add("Inherited Paldea surprise option grants one entry from the preserved roster only after explicit confirmation and rejects a repeated confirmation.");
+        }
+
+        /** A synchronous starter listener can invalidate a request after its first authorization. */
+        private void verifyReentrantInvalidation() throws Exception {
+            Roster.Region region = originalRoster.regions().getFirst();
+            Roster.Entry entry = region.entries().getLast();
+            for (boolean changeRoster : List.of(false, true)) {
+                MockClient actor = client(false);
+                StarterNetwork.Request obsolete = inspect(actor, region, entry);
+                UUID actorId = actor.player.getUUID();
+                int[] observedEvents = {0};
+                boolean[] invalidated = {false};
+                var subscription = CobblemonEvents.STARTER_CHOSEN.subscribe(
+                        (java.util.function.Consumer<StarterChosenEvent>) event -> {
+                            if (!event.getPlayer().getUUID().equals(actorId)) return;
+                            observedEvents[0]++;
+                            if (changeRoster) {
+                                try {
+                                    Files.writeString(service.rosterStore().rosterPath(), RosterCodec.encode(sizedRoster(16)));
+                                    invalidated[0] = service.reload(helper.getLevel().getServer().createCommandSourceStack()) == 1;
+                                } catch (IOException failure) {
+                                    throw new java.io.UncheckedIOException(failure);
+                                }
+                            } else {
+                                // Same revision, different server-owned nonce: models a
+                                // reentrant open/preview command without modifying a player.
+                                service.sessions().open(actorId, service.rosterStore().active().revision(), false);
+                                invalidated[0] = true;
+                            }
+                        });
+                try {
+                    service.request(actor.player, obsolete);
+                    check(observedEvents[0] == 1, "Real STARTER_CHOSEN listener ran exactly once for scoped reentrancy fixture");
+                    check(invalidated[0], "Starter event invalidated " + (changeRoster ? "the active roster" : "the session nonce"));
+                    check(partyIds(actor.player).isEmpty(), "Request invalidated inside starter event grants no Pokémon");
+                    var data = CobblemonAdapter.playerData(actor.player);
+                    check(!data.getStarterSelected() && data.getStarterUUID() == null,
+                            "Reentrant invalidation leaves starter selection and UUID unchanged");
+                    check(!service.ledger().blocked(actorId), "Reentrant invalidation is rejected before durable reservation");
+                    service.request(actor.player, obsolete);
+                    check(partyIds(actor.player).isEmpty() && observedEvents[0] == 1,
+                            "Replay of invalidated request cannot fire the starter event or grant again");
+                } finally {
+                    CobblemonEvents.STARTER_CHOSEN.unsubscribe(subscription);
+                    if (changeRoster) restoreRoster();
+                }
+            }
+            MockClient control = client(false);
+            StarterNetwork.Request fresh = inspect(control, region, entry);
+            PickerState inspected = control.lastOffer;
+            service.request(control.player, fresh);
+            verifyGranted(control, entry, inspected);
+            checks.add("A real STARTER_CHOSEN listener invalidates the session nonce or reloads the roster during confirmation: both requests are rejected before journal/storage changes, replay stays blocked, and a paired normal grant succeeds after listener cleanup.");
         }
 
         private void verifyAdminPreview() throws Exception {

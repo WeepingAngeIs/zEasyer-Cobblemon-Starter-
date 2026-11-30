@@ -10,6 +10,7 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.RegisterGameTestsEvent;
+import net.neoforged.neoforge.event.OnDatapackSyncEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
@@ -31,6 +32,13 @@ public final class EasierStarter {
         NeoForge.EVENT_BUS.addListener(this::started);
         NeoForge.EVENT_BUS.addListener(this::stopping);
         NeoForge.EVENT_BUS.addListener(this::logout);
+        NeoForge.EVENT_BUS.addListener((OnDatapackSyncEvent event) -> {
+            if (event.getPlayer() == null && service != null) service.onDataReload();
+        });
+        if (Boolean.getBoolean("easierstarter.ci.server")) {
+            try { Class.forName("dev.anya.easierstarter.ci.ServerProbe").getMethod("initialize").invoke(null); }
+            catch (ReflectiveOperationException e) { throw new IllegalStateException("CI server probe unavailable", e); }
+        }
     }
     private void started(ServerStartedEvent event) { service = new StarterService(event.getServer()); }
     private void stopping(ServerStoppingEvent event) { if (service != null) service.stop(); service = null; }

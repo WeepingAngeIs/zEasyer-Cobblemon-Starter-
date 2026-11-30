@@ -26,6 +26,7 @@ neoForge {
             server(); programArgument '--nogui'
             gameDirectory = project.file('runs/server')
             jvmArguments.add('-Xmx2G')
+            if (project.hasProperty('clientProbe')) systemProperty 'easierstarter.ci.server', 'true'
         }
         gameTestServer {
             type = 'gameTestServer'

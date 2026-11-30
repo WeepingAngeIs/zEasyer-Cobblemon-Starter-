@@ -47,6 +47,23 @@ jobs:
           assert report['passed'] is True, report
           assert report['assertions'] > 350, report
           print(json.dumps(report,indent=2))
+      - name: Prepare real client and server launches
+        run: gradle --no-daemon -PclientProbe createClientLaunchScript createServerLaunchScript
+      - name: Install virtual display for the rendered client
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb libgl1-mesa-dri libxcursor1 libxrandr2 libxi6 libxinerama1 libasound2t64
+      - name: Verify rendered client over real loopback connection
+        run: python3 scripts/hosted_client.py
+      - name: Require actual server grant from the rendered client
+        shell: python
+        run: |
+          import pathlib,json
+          p=pathlib.Path('runs/server/client-network-server-evidence.json')
+          assert p.is_file(), 'No actual client/server party evidence'
+          report=json.loads(p.read_text())
+          assert report['passed'] is True, report
+          print(json.dumps(report,indent=2))
       - name: Inspect and fingerprint distributable
         shell: python
         run: |
@@ -85,6 +102,10 @@ jobs:
             runs/**/logs/
             runs/**/easierstarter-runtime-evidence.json
             run/easierstarter-runtime-evidence.json
+            runs/client/ci-client/
+            runs/server/client-network-server-evidence.json
+            build/client-probe-*.log
+            runs/**/crash-reports/
             build/verification.json
             evidence/
           if-no-files-found: warn

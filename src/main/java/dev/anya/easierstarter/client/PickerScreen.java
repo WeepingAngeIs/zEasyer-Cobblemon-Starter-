@@ -41,6 +41,7 @@ public final class PickerScreen extends Screen {
     private PickerLayout.Rect previewPanel;
     private PickerLayout.Rect scrollbarTrack;
     private ModelWidget selectedModel;
+    private int renderedPreviewFrames;
     private String modelError = "";
     private String notice = "";
     private boolean noticeError;
@@ -287,6 +288,7 @@ public final class PickerScreen extends Screen {
             PoseStack.Pose before = graphics.pose().last();
             try {
                 selectedModel.render(graphics, mouseX, mouseY, partialTick);
+                renderedPreviewFrames++;
             } catch (RuntimeException exception) {
                 LOGGER.error("Cannot render starter preview {} ({}, {})", selectedEntryId, view.speciesId(), view.aspects(), exception);
                 selectedModel = null;
@@ -529,6 +531,7 @@ public final class PickerScreen extends Screen {
 
     private void rebuildSelectedModel() {
         selectedModel = null;
+        renderedPreviewFrames = 0;
         modelError = "";
         PickerState.EntryView view = selectedView();
         if (view == null || previewPanel == null || expectedInspectId != null || inspectionRejected
@@ -656,4 +659,5 @@ public final class PickerScreen extends Screen {
     public PickerLayout layoutForTest() { return layout; }
     public String selectedEntryIdForTest() { return selectedEntryId; }
     public PickerState stateForTest() { return state; }
+    public int renderedPreviewFramesForTest() { return renderedPreviewFrames; }
 }

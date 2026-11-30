@@ -46,6 +46,7 @@ public final class CobblemonAdapter {
             "defence_ev", "defense_ev", "special_attack_ev", "special_defence_ev", "special_defense_ev", "speed_ev");
     private static final Set<String> BARE_FLAGS = Set.of("shiny", "s", "alpha", "is_alpha", "gmax_factor", "gmax",
             "tradeable", "tradable", "male", "female", "genderless");
+    private static final Set<String> REGIONAL_FORMS = Set.of("alolan", "galarian", "hisuian", "paldean");
 
     public record Descriptor(String speciesId, String formName, Set<String> aspects, int level) {
         public Descriptor { aspects = Set.copyOf(aspects); }
@@ -265,7 +266,7 @@ public final class CobblemonAdapter {
                 String value = token.substring(separator + 1);
                 if (value.isEmpty()) throw new IllegalArgumentException("Empty value for property '" + key + "'.");
                 if (!seen.add(key)) throw new IllegalArgumentException("Duplicate property '" + key + "'.");
-                if (!BASE_KEYS.contains(key) && !recognizedCustom(key, value, false)) {
+                if (!BASE_KEYS.contains(key) && !recognizedCustom(key, value, false, props)) {
                     throw new IllegalArgumentException("Unknown or invalid starter property '" + key + "'.");
                 }
                 if (key.equals("level") || key.equals("lvl") || key.equals("l")) {
@@ -285,25 +286,53 @@ public final class CobblemonAdapter {
                         || (key.equals("gender") && props.getGender() == null)) {
                     throw new IllegalArgumentException("Unknown value for starter property '" + key + "'.");
                 }
+                if (REGIONAL_FORMS.contains(key) && Set.of("true", "yes", "1").contains(value.toLowerCase(Locale.ROOT))) {
+                    validateRegionalForm(key, props, species);
+                }
             } else {
                 String normalized = token.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_:]", "");
                 String speciesId = species.getResourceIdentifier().toString();
                 boolean speciesToken = normalized.equals(speciesId)
                         || (species.getResourceIdentifier().getNamespace().equals("cobblemon") && normalized.equals(species.getResourceIdentifier().getPath()));
-                if (!speciesToken && !BARE_FLAGS.contains(normalized) && !recognizedCustom("", token, true)) {
+                if (!speciesToken && !BARE_FLAGS.contains(normalized) && !recognizedCustom("", token, true, props)) {
                     throw new IllegalArgumentException("Unknown starter property or form '" + token + "'.");
                 }
+                if (REGIONAL_FORMS.contains(normalized)) validateRegionalForm(normalized, props, species);
             }
         }
     }
 
-    private static boolean recognizedCustom(String key, String value, boolean bare) {
+    private static boolean recognizedCustom(String key, String value, boolean bare, PokemonProperties parsed) {
         for (CustomPokemonPropertyType<?> type : CustomPokemonProperty.Companion.getProperties()) {
-            boolean matches = bare && !type.getNeedsKey();
-            if (!bare) for (String registered : type.getKeys()) if (registered.equalsIgnoreCase(key)) matches = true;
-            if (matches && type.fromString(value) != null) return true;
+            // A bare feature such as Alolan is a named boolean key, with a null
+            // value, in Cobblemon's parser. It is not restricted to !needsKey.
+            for (String registered : type.getKeys()) {
+                if (registered.equalsIgnoreCase(bare ? value : key)) {
+                    if (wasParsed(type.fromString(bare ? null : value), parsed)) return true;
+                    if (!bare && wasParsed(type.fromString(value.toLowerCase(Locale.ROOT)), parsed)) return true;
+                }
+            }
+            if (bare && !type.getNeedsKey()) {
+                if (wasParsed(type.fromString(value), parsed)
+                        || wasParsed(type.fromString(value.toLowerCase(Locale.ROOT)), parsed)) return true;
+            }
         }
         return false;
+    }
+
+    private static boolean wasParsed(CustomPokemonProperty candidate, PokemonProperties parsed) {
+        if (candidate == null) return false;
+        String canonical = candidate.asString();
+        return parsed.getCustomProperties().stream().anyMatch(property -> canonical.equals(property.asString()));
+    }
+
+    private static void validateRegionalForm(String requested, PokemonProperties properties, Species species) {
+        FormData resolved = species.getForm(properties.getAspects());
+        if (!resolved.formOnlyShowdownId().equalsIgnoreCase(requested)
+                && resolved.getAspects().stream().noneMatch(aspect -> aspect.equalsIgnoreCase(requested))) {
+            throw new IllegalArgumentException("Regional form '" + requested + "' is unavailable for "
+                    + species.getResourceIdentifier() + ".");
+        }
     }
 
     private static void requireServerThread(ServerPlayer player) {

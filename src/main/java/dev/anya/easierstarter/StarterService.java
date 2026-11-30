@@ -172,6 +172,10 @@ public final class StarterService implements StarterHandler {
         // Consume the inspected candidate even on a rejected attempt, so no previously rolled object is retried.
         inspected.remove(player.getUUID());
         var result = CobblemonAdapter.grantPrepared(player, candidate, pokemon -> {
+            // A cancellable Cobblemon event may have reentered a reload, close or other handler.
+            if (!ready || Cobblemon.INSTANCE.getStarterHandler() != this || sessions.authorize(player.getUUID(),
+                    request.sessionId(), request.revision(), store.active().revision()) != SessionGate.Decision.ALLOW)
+                throw new IllegalStateException("The starter session changed during validation; inspect the choice again.");
             try { ledger.reserve(player.getUUID(), pokemon, snapshot.revision(), chosenId); }
             catch (IOException e) { throw new UncheckedIOException(e); }
         });
@@ -183,7 +187,8 @@ public final class StarterService implements StarterHandler {
             } else {
                 if (result.status() == CobblemonAdapter.Status.STORAGE_REJECTED && result.pokemonUuid() != null)
                     ledger.clearRejected(player.getUUID(), result.pokemonUuid());
-                error(player, result.message());
+                error(player, result.status() == CobblemonAdapter.Status.UNCERTAIN_FAILURE && !ledger.blocked(player.getUUID())
+                        ? "The selection changed before delivery. Inspect the current choice again." : result.message());
             }
         } catch (IOException e) {
             EasierStarter.LOGGER.error("Starter receipt update failed for {}", player.getUUID(), e);
@@ -274,6 +279,24 @@ public final class StarterService implements StarterHandler {
             source.sendSuccess(() -> Component.literal("Starter roster reloaded: " + snapshot.revision().substring(0, 12)), true);
             return 1;
         } catch (Exception e) { source.sendFailure(Component.literal("Reload rejected; last-known-good roster retained: " + e.getMessage())); return 0; }
+    }
+    /** Cobblemon replaces its starter options when species datapacks reload; retain our chosen policy. */
+    public void onDataReload() {
+        if (!ready) return;
+        try {
+            var snapshot = store.active();
+            validateRuntime(snapshot.roster());
+            applyDefaults();
+            for (var player : server.getPlayerList().getPlayers()) {
+                var session = sessions.get(player.getUUID());
+                if (session != null) offer(player, snapshot, session.preview(), "Species data reloaded. Inspect your choice again before confirming.", "");
+            }
+        } catch (Exception e) {
+            ready = false; problem = "Current starter roster no longer matches the reloaded species data: " + e.getMessage();
+            for (var player : server.getPlayerList().getPlayers()) if (sessions.get(player.getUUID()) != null) error(player, problem);
+            sessions.clear(); viewedRosters.clear(); inspected.clear(); catalogues.clear();
+            EasierStarter.LOGGER.error(problem, e);
+        }
     }
     private void error(ServerPlayer player, String message) { message(player, "error", message); }
     private void message(ServerPlayer player, String status, String message) {
