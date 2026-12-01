@@ -75,6 +75,7 @@ public final class ClientProbe {
     private static PickerState worldBaselineState;
     private static boolean worldBaselineComplete;
     private static int[] worldBaselinePixels;
+    private static String beforeRapidInspectionToken;
 
     private ClientProbe() {}
 
@@ -341,6 +342,41 @@ public final class ClientProbe {
                     RESULT.addProperty("staleTokenRejected", true);
                     RESULT.addProperty("staleTokenMessage", lastError);
                     screen.selectEntryForTest(currentCase().lastId());
+                    move(Stage.RAPID_ABA_START);
+                }
+                case RAPID_ABA_START -> {
+                    PickerScreen screen = picker(minecraft);
+                    if (!settled() || !ready(screen, currentCase().lastId()) || !screen.layoutForTest().isSettled()) return;
+                    beforeRapidInspectionToken = screen.stateForTest().inspectionToken();
+                    screen.setFocused(null);
+                    require(screen.keyPressed(GLFW.GLFW_KEY_HOME, 0, 0), "Rapid A-to-B keyboard preview was not handled");
+                    require(currentCase().firstId().equals(screen.selectedEntryIdForTest()), "Rapid preview did not highlight B");
+                    require(screen.keyPressed(GLFW.GLFW_KEY_END, 0, 0), "Rapid B-to-A keyboard preview was not handled");
+                    require(currentCase().lastId().equals(screen.selectedEntryIdForTest()), "Rapid preview did not return to A");
+                    // Queue a second B/A pair before any response is processed. A1
+                    // can clear the expected ID before B2/A2 arrive; the displayed
+                    // model must still follow A2's actual descriptor and token.
+                    require(screen.keyPressed(GLFW.GLFW_KEY_HOME, 0, 0), "Second rapid B preview was not handled");
+                    require(screen.keyPressed(GLFW.GLFW_KEY_END, 0, 0), "Second rapid A preview was not handled");
+                    assertNoGrant("rapid A-to-B-to-A browsing before network replies");
+                    move(Stage.RAPID_ABA_WAIT);
+                }
+                case RAPID_ABA_WAIT -> {
+                    PickerScreen screen = picker(minecraft);
+                    if (!settled() || !ready(screen, currentCase().lastId()) || !screen.layoutForTest().isSettled()
+                            || screen.renderedPreviewFramesForTest() < 10) return;
+                    PickerState incoming = screen.stateForTest();
+                    require(!Objects.equals(beforeRapidInspectionToken, incoming.inspectionToken()),
+                            "Rapid A-to-B-to-A reused the obsolete A inspection token");
+                    require(Objects.equals(screen.modelViewForTest(), incoming.entries().get(currentCase().lastId())),
+                            "Rapid A-to-B-to-A left a model descriptor from an older inspection");
+                    require(Objects.equals(screen.modelInspectionTokenForTest(), incoming.inspectionToken()),
+                            "Rapid A-to-B-to-A model does not belong to the current server candidate");
+                    require(screen.confirmButtonForTest().active, "Matching final A inspection did not enable confirmation");
+                    assertNoGrant("rapid A-to-B-to-A response settlement");
+                    RESULT.addProperty("rapidABAKeyboardRoundTripPassed", true);
+                    RESULT.addProperty("rapidABAFinalInspectionRenewed", true);
+                    RESULT.addProperty("rapidABAModelMatchesLatestServerDescriptorAndToken", true);
                     move(Stage.RANDOM_START);
                 }
                 case RANDOM_START -> {
@@ -686,7 +722,7 @@ public final class ClientProbe {
         WAIT_JOIN, JOIN_SETTLE, START_CASE, WINDOW_RESIZE_SETTLE, RESIZE_SETTLE, OPEN_WAIT,
         FIRST_INSPECT_WAIT, RESTORE_WORLD_PICKER, WORLD_PICKER_SETTLE, RELEASE_DRAG, DRAG_SNAP_WAIT, LAST_SCROLL_WAIT, LAST_INSPECT_WAIT,
         KEY_HOME_WAIT, MODEL_SETTLE, CAPTURE_WAIT, FINISH_CASE, SEND_STALE_TOKEN, STALE_REJECT_WAIT,
-        RANDOM_START, RANDOM_WAIT, CONFIRM_OPEN, CONFIRM_SETTLE, CONFIRM_CANCEL,
+        RAPID_ABA_START, RAPID_ABA_WAIT, RANDOM_START, RANDOM_WAIT, CONFIRM_OPEN, CONFIRM_SETTLE, CONFIRM_CANCEL,
         SEND_CONFIRMED_CHOICE, GRANT_WAIT, SEND_DUPLICATES, DUPLICATE_REJECT_WAIT, PRIOR_PICK_WAIT
     }
 }

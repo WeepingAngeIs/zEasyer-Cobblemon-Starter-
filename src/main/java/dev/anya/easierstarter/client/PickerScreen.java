@@ -42,6 +42,8 @@ public final class PickerScreen extends Screen {
     private PickerLayout.Rect regionViewport;
     private PickerLayout.Rect previewPanel;
     private ModelWidget selectedModel;
+    private PickerState.EntryView modelView;
+    private String modelInspectionToken = "";
     private final StarterSprites sprites = new StarterSprites();
     private final Set<String> renderedSpriteIds = new LinkedHashSet<>();
     private int renderedPreviewFrames;
@@ -77,6 +79,7 @@ public final class PickerScreen extends Screen {
 
     @Override
     protected void init() {
+        boolean interruptedStripDrag = draggingStrip;
         clearWidgets();
         draggingStrip = draggingRegions = false;
         int margin = Math.max(4, Math.min(16, width / 30));
@@ -118,7 +121,13 @@ public final class PickerScreen extends Screen {
         confirmBackButton = addRenderableWidget(Button.builder(Component.literal("Back"), button -> cancelConfirmation())
                 .bounds(modalLeft + modalWidth - modalButtonWidth - 8, modalButtonY, modalButtonWidth, 20).build());
         if (selectedEntryId == null && layout.itemCount() > 0) selectIndex(0, true);
-        else rebuildSelectedModel();
+        else {
+            rebuildSelectedModel();
+            // A resize releases the pointer implicitly. Finish that local preview
+            // once instead of leaving its centered ID without a server inspection.
+            if (interruptedStripDrag && selectedIndex >= 0 && !pendingGrant && !pendingRandom && !confirming)
+                selectIndex(selectedIndex, true);
+        }
         updateButtons();
         lastFrameNanos = System.nanoTime();
     }
@@ -173,6 +182,22 @@ public final class PickerScreen extends Screen {
                 rebuildSelectedModel();
                 updateButtons();
             }
+        } else if (selectedEntryId != null && selectedEntryId.equals(incoming.inspectedEntryId())
+                && !safe(incoming.inspectionToken()).isBlank()) {
+            // Rapid A -> B -> A requests can produce A1, B, A2 replies. A1 can
+            // clear expectedInspectId before A2 arrives. The newest actual
+            // candidate must still replace the model, even though the local
+            // highlighted ID never changed. Do not move an actively dragged strip.
+            if (matchingInspection) {
+                expectedInspectId = null;
+                inspectionRejected = false;
+            }
+            if (!Objects.equals(modelView, selectedView())
+                    || !Objects.equals(modelInspectionToken, incoming.inspectionToken())) {
+                confirming = false;
+                rebuildSelectedModel();
+            }
+            updateButtons();
         }
         // Unmatched old replies do not rebuild the strip, move it, or change the
         // highlighted ID. Confirm remains disabled until the exact preview wins.
@@ -483,15 +508,9 @@ public final class PickerScreen extends Screen {
         layout.snapTo(index);
         if (requestInspection) {
             if (Objects.equals(selectedEntryId, expectedInspectId)) return;
-            if (!inspectionRejected && Objects.equals(selectedEntryId, state.inspectedEntryId())
-                    && !safe(state.inspectionToken()).isBlank()) {
-                // An inspection can arrive while the pointer is held. It must not
-                // move the strip, but its exact candidate aspects replace the
-                // catalogue descriptor once that same entry is released.
-                rebuildSelectedModel();
-                updateButtons();
-                return;
-            }
+            // Always reinspect an explicit choice. A cached A token is not enough
+            // after B was requested: the B reply may still be in flight. The
+            // server itself reuses a still-current candidate for repeated A clicks.
             expectedInspectId = selectedEntryId;
             StarterNetwork.send("INSPECT", state.sessionId(), state.revision(), region.id(), selectedEntryId);
         }
@@ -533,7 +552,9 @@ public final class PickerScreen extends Screen {
         return !state.preview() && !pendingGrant && !pendingRandom && !draggingStrip && !draggingRegions
                 && layout != null && layout.isSettled() && !inspectionRejected && expectedInspectId == null
                 && selectedEntryId != null && selectedEntryId.equals(state.inspectedEntryId())
-                && !safe(state.inspectionToken()).isBlank() && selectedView() != null && modelError.isBlank();
+                && !safe(state.inspectionToken()).isBlank() && selectedView() != null && modelError.isBlank()
+                && selectedModel != null && Objects.equals(modelView, selectedView())
+                && Objects.equals(modelInspectionToken, state.inspectionToken());
     }
     private void updateButtons() {
         if (chooseButton == null) return;
@@ -549,6 +570,8 @@ public final class PickerScreen extends Screen {
 
     private void rebuildSelectedModel() {
         selectedModel = null;
+        modelView = null;
+        modelInspectionToken = "";
         renderedPreviewFrames = 0;
         modelError = "";
         PickerState.EntryView view = selectedView();
@@ -563,6 +586,9 @@ public final class PickerScreen extends Screen {
             float scale = Math.min(8.0F, Math.min(modelWidth / 48F, modelHeight / 37F));
             selectedModel = new ModelWidget((int) previewPanel.x(), (int) previewPanel.y(), modelWidth, modelHeight,
                     renderable, scale, 35F, 0.0, false, false, 13);
+            modelView = view;
+            modelInspectionToken = Objects.equals(selectedEntryId, state.inspectedEntryId())
+                    ? safe(state.inspectionToken()) : "";
         } catch (RuntimeException exception) {
             modelError = "Model unavailable";
             LOGGER.error("Cannot prepare starter preview {}", selectedEntryId, exception);
@@ -675,6 +701,8 @@ public final class PickerScreen extends Screen {
     public String selectedEntryIdForTest() { return selectedEntryId; }
     public PickerState stateForTest() { return state; }
     public int renderedPreviewFramesForTest() { return renderedPreviewFrames; }
+    public PickerState.EntryView modelViewForTest() { return modelView; }
+    public String modelInspectionTokenForTest() { return modelInspectionToken; }
     public int spriteFramesForTest() { return spriteFrames; }
     public int spriteFailureCountForTest() { return sprites.failureCount(); }
     public int spriteCacheSizeForTest() { return sprites.cacheSize(); }
