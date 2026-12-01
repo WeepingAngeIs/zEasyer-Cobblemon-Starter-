@@ -3,10 +3,10 @@ loaderVersion="[4,)"
 license="All Rights Reserved"
 [[mods]]
 modId="easierstarter"
-version="0.1.0-beta.1"
+version="0.1.0-beta.2"
 displayName="Easier Cobblemon Starter"
 authors="anya6666"
-description='''Unyielding's preserved starter preset, a scrolling picker, validated reloads, and server-authoritative selection.'''
+description='''Unyielding's preserved starter preset, a draggable sprite roulette, validated reloads, and server-authoritative preview and confirmation.'''
 [[dependencies.easierstarter]]
 modId="minecraft"
 type="required"

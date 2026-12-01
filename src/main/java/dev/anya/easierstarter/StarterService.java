@@ -128,6 +128,10 @@ public final class StarterService implements StarterHandler {
             case "OPEN" -> { if (allowBrowse(player)) open(player); }
             case "CHOOSE" -> choose(player, request);
             case "RANDOM" -> { if (allowBrowse(player)) random(player, request); }
+            case "RANDOM_PICK" -> {
+                if (allowBrowse(player)) randomPick(player, request);
+                else error(player, "Please wait a moment before requesting another random choice.");
+            }
             case "INSPECT" -> inspect(player, request);
             default -> error(player, "Unknown starter request.");
         }
@@ -205,6 +209,32 @@ public final class StarterService implements StarterHandler {
         inspected.put(player.getUUID(), new Inspected(session.id(), snapshot.revision(), region.id(), "__random__", UUID.randomUUID().toString(), null));
         sendOffer(player, snapshot, session, "Surprise starter: chosen uniformly from all regions when you confirm.", "__random__");
     }
+    /**
+     * The roulette's Random button prepares a visible choice now. It does not
+     * reserve, select or grant anything. The original configured surprise action
+     * above remains separate so the preserved source policy is not rewritten.
+     */
+    private void randomPick(ServerPlayer player, StarterNetwork.Request request) {
+        if (!authorize(player, request)) return;
+        var snapshot = store.active();
+        if (snapshot.roster().regions().stream().noneMatch(r -> r.id().equals(request.regionId()))) {
+            error(player, "That starter region is no longer available."); return;
+        }
+        var pool = snapshot.roster().regions().stream()
+                .flatMap(region -> region.entries().stream().map(entry -> Map.entry(region, entry))).toList();
+        if (pool.isEmpty()) { error(player, "There are no eligible starter entries in the current roster."); return; }
+        var choice = pool.get(player.getRandom().nextInt(pool.size()));
+        var session = sessions.get(player.getUUID());
+        try {
+            var candidate = CobblemonAdapter.prepare(player, choice.getValue().properties());
+            inspected.put(player.getUUID(), new Inspected(session.id(), snapshot.revision(), choice.getKey().id(),
+                    choice.getValue().id(), candidate.pokemon().getUuid().toString(), candidate));
+            sendOffer(player, snapshot, session, "Random choice ready. Confirm to keep it, or keep browsing.", choice.getValue().id(), "random_offer");
+        } catch (RuntimeException e) {
+            inspected.remove(player.getUUID());
+            error(player, "Random preview rejected: " + e.getMessage());
+        }
+    }
     private void inspect(ServerPlayer player, StarterNetwork.Request request) {
         if (!ready) { error(player, problem); return; }
         var session = sessions.get(player.getUUID());
@@ -235,6 +265,9 @@ public final class StarterService implements StarterHandler {
         sendOffer(player, snapshot, sessions.open(player.getUUID(), snapshot.revision(), preview), message, suggestedId);
     }
     private void sendOffer(ServerPlayer player, RosterStore.Snapshot snapshot, SessionGate.Session session, String message, String suggestedId) {
+        sendOffer(player, snapshot, session, message, suggestedId, "offer");
+    }
+    private void sendOffer(ServerPlayer player, RosterStore.Snapshot snapshot, SessionGate.Session session, String message, String suggestedId, String status) {
         if (catalogues.size() >= 8 && !catalogues.containsKey(snapshot.revision())) catalogues.remove(catalogues.keySet().iterator().next());
         var catalogue = catalogues.computeIfAbsent(snapshot.revision(), ignored -> {
             Map<String, PickerState.EntryView> descriptions = new LinkedHashMap<>();
@@ -254,7 +287,7 @@ public final class StarterService implements StarterHandler {
                 views.put(selected.entryId(), new PickerState.EntryView(selected.entryId(), selected.regionId(), d.speciesId(), d.formName(), d.aspects(), d.level()));
             }
         }
-        StarterNetwork.state(player, new PickerState("offer", message, session.id(), snapshot.revision(), session.preview(), snapshot.roster(), views, suggestedId, inspectedId, selected == null ? "" : selected.token()));
+        StarterNetwork.state(player, new PickerState(status, message, session.id(), snapshot.revision(), session.preview(), snapshot.roster(), views, suggestedId, inspectedId, selected == null ? "" : selected.token()));
     }
     public int preview(CommandSourceStack source) {
         if (!source.hasPermission(2)) { source.sendFailure(Component.literal("Operator permission is required.")); return 0; }

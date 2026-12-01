@@ -99,6 +99,7 @@ public final class StarterGameTests {
             verifyEventLevelMutation();
             verifyReentrantInvalidation();
             verifyInheritedRandomChoice();
+            verifyVisibleRandomChoice();
             verifyAdminPreview();
             verifyReloadAndRegionCaps();
             restoreRoster();
@@ -244,6 +245,59 @@ public final class StarterGameTests {
             service.request(actor.player, choose);
             check(partyIds(actor.player).equals(List.of(delivered)), "Repeated surprise confirmation cannot roll a second grant");
             checks.add("Inherited Paldea surprise option grants one entry from the preserved roster only after explicit confirmation and rejects a repeated confirmation.");
+        }
+
+        private void verifyVisibleRandomChoice() throws Exception {
+            Roster.Region startingRegion = originalRoster.regions().getFirst();
+            check(!startingRegion.randomStarter(), "New visible Random can be tested without changing the source surprise flag");
+            String sourceBefore = RosterCodec.encode(service.rosterStore().active().roster());
+            MockClient actor = client(false);
+            service.open(actor.player);
+            var session = service.sessions().get(actor.player.getUUID());
+            service.request(actor.player, request("RANDOM_PICK", session, startingRegion.id(), ""));
+            actor.capture();
+            PickerState offer = actor.lastOffer;
+            check(offer != null && "random_offer".equals(offer.status()), "Random has an explicit response kind distinct from older inspection replies");
+            check(!offer.inspectedEntryId().isBlank() && !"__random__".equals(offer.inspectedEntryId()), "Random reveals a concrete stable entry before confirmation");
+            check(offer.inspectedEntryId().equals(offer.suggestedEntryId()) && !offer.inspectionToken().isBlank(), "Random result and inspected candidate agree");
+            PickerState.EntryView view = offer.entries().get(offer.inspectedEntryId());
+            check(view != null, "Random result has a server-authored species/form descriptor");
+            Roster.Region region = originalRoster.regions().stream().filter(r -> r.id().equals(view.regionId())).findFirst().orElseThrow();
+            Roster.Entry entry = region.entries().stream().filter(e -> e.id().equals(view.id())).findFirst().orElseThrow();
+            check(partyIds(actor.player).isEmpty() && !service.ledger().blocked(actor.player.getUUID()), "Random browsing does not grant or reserve");
+            check(!CobblemonAdapter.playerData(actor.player).getStarterSelected(), "Random browsing does not consume starter eligibility");
+            var choose = new StarterNetwork.Request("CHOOSE", session.id(), session.revision(), region.id(), entry.id(), offer.inspectionToken());
+            service.request(actor.player, choose);
+            verifyGranted(actor, entry, offer);
+            check(service.ledger().read(actor.player.getUUID()).entryId().equals(entry.id()), "Receipt identifies the visible random entry without rerolling");
+            UUID delivered = CobblemonAdapter.playerData(actor.player).getStarterUUID();
+            check(delivered.toString().equals(offer.inspectionToken()), "Confirmation delivers the same prepared random candidate identity");
+            service.request(actor.player, choose);
+            check(partyIds(actor.player).equals(List.of(delivered)), "Duplicate random confirmation cannot grant twice");
+            UUID actorId = actor.player.getUUID();
+            actor.close();
+            MockClient reconnect = client(actorId, false);
+            service.request(reconnect.player, choose);
+            check(partyIds(reconnect.player).equals(List.of(delivered)), "Random selection receipt survives a simulated reconnect");
+
+            MockClient locked = client(false);
+            service.open(locked.player);
+            var lockedSession = service.sessions().get(locked.player.getUUID());
+            CobblemonAdapter.playerData(locked.player).setStarterLocked(true);
+            service.request(locked.player, request("RANDOM_PICK", lockedSession, startingRegion.id(), ""));
+            locked.capture();
+            check(locked.lastOffer.inspectedEntryId().isBlank(), "Random rechecks eligibility after a player becomes locked");
+            check(partyIds(locked.player).isEmpty() && !service.ledger().blocked(locked.player.getUUID()), "Locked random request does not prepare a grant");
+
+            MockClient preview = client(true);
+            service.preview(preview.player.createCommandSourceStack());
+            var previewSession = service.sessions().get(preview.player.getUUID());
+            service.request(preview.player, request("RANDOM_PICK", previewSession, startingRegion.id(), ""));
+            preview.capture();
+            check(preview.lastOffer.preview() && preview.lastOffer.inspectedEntryId().isBlank(), "Forged Random in an admin preview cannot create a grant candidate");
+            check(partyIds(preview.player).isEmpty() && !service.ledger().blocked(preview.player.getUUID()), "Admin preview Random does not alter party or receipts");
+            check(sourceBefore.equals(RosterCodec.encode(service.rosterStore().active().roster())), "Visible Random preserves the complete source roster and behavior flags");
+            checks.add("Visible Random reveals a concrete current-roster candidate without selecting, reserving or granting; confirmation delivers that same identity/species/form/level once, duplicate and simulated reconnect replays fail, locked and preview sessions are denied, and source flags remain unchanged.");
         }
 
         /** Event customization must not silently change the level shown in the inspected choice. */
@@ -424,12 +478,23 @@ public final class StarterGameTests {
             MockClient stale = client(false);
             Roster.Region oldRegion = service.rosterStore().active().roster().regions().getFirst();
             StarterNetwork.Request obsolete = inspect(stale, oldRegion, oldRegion.entries().getLast());
+            MockClient staleRandom = client(false);
+            service.open(staleRandom.player);
+            var randomSession = service.sessions().get(staleRandom.player.getUUID());
+            service.request(staleRandom.player, request("RANDOM_PICK", randomSession, oldRegion.id(), ""));
+            staleRandom.capture();
+            var oldRandom = staleRandom.lastOffer;
+            var randomView = oldRandom.entries().get(oldRandom.inspectedEntryId());
+            check(randomView != null, "Random result is visible before the reload");
+            var obsoleteRandom = new StarterNetwork.Request("CHOOSE", randomSession.id(), randomSession.revision(), randomView.regionId(), randomView.id(), oldRandom.inspectionToken());
             Files.writeString(service.rosterStore().rosterPath(), RosterCodec.encode(sizedRoster(16)));
             check(service.reload(source) == 1, "Roster reloads while picker is open");
             service.request(stale.player, obsolete);
             check(partyIds(stale.player).isEmpty(), "Old nonce and revision grant nothing after reload");
             check(!service.ledger().blocked(stale.player.getUUID()), "Stale selection creates no reservation");
             check(!obsolete.sessionId().equals(service.sessions().get(stale.player.getUUID()).id()), "Reload issues a fresh nonce");
+            service.request(staleRandom.player, obsoleteRandom);
+            check(partyIds(staleRandom.player).isEmpty() && !service.ledger().blocked(staleRandom.player.getUUID()), "Random candidate shown before reload cannot grant after reload");
             checks.add("Real admin reload supports 15/16/20 entries and last-entry INSPECT/CHOOSE; 21 is rejected with unchanged active/fallback data; reload invalidates open selection.");
         }
 
@@ -625,7 +690,7 @@ public final class StarterGameTests {
                     if (outbound instanceof ClientboundCustomPayloadPacket packet
                             && packet.payload() instanceof StarterNetwork.State state) {
                         PickerState parsed = GSON.fromJson(state.json(), PickerState.class);
-                        if ("offer".equals(parsed.status())) lastOffer = parsed;
+                        if ("offer".equals(parsed.status()) || "random_offer".equals(parsed.status())) lastOffer = parsed;
                     }
                 } finally { io.netty.util.ReferenceCountUtil.release(outbound); }
             }

@@ -54,7 +54,7 @@ public final class ClientHooks {
             String status = state.status() == null ? "error" : state.status().toLowerCase(Locale.ROOT);
             String message = state.message() == null ? "" : state.message();
             switch (status) {
-                case "offer", "refresh" -> {
+                case "offer", "refresh", "random_offer" -> {
                     if (state.roster() == null || state.entries() == null) {
                         minecraft.player.displayClientMessage(Component.literal("Starter roster was unavailable. Try again."), false);
                         return;

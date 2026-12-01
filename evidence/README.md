@@ -121,3 +121,45 @@ The test environment includes the pinned Minecraft/NeoForge/Cobblemon dependenci
 The addon installs its own Cobblemon starter handler and intercepts Cobblemon's normal client picker. It cannot promise compatibility with an unrelated mod that later replaces that handler or directly mutates Pokémon storage. No such behavior should be described as tested without inspecting and running that integration.
 
 Grant receipts deliberately block retries after an uncertain storage outcome. They prevent a repeated grant from being treated as a fresh eligible request, but they cannot form one atomic disk transaction with Cobblemon's independent asynchronous stores across abrupt power loss. An administrator must reconcile an uncertain receipt with actual party/PC data; this branch provides no player-reset command. Preserve existing receipts and player data.
+
+
+## Roulette revision acceptance (beta.2)
+
+The revised hosted client driver exercises the actual packaged addon on a disposable
+NeoForge 21.1.249 / Minecraft 1.21.1 / Cobblemon 1.8.4 client and dedicated server.
+The historical beta.1 screenshots above remain historical evidence; they do not
+verify the revised horizontal screen.
+
+The new acceptance run records 13 combinations of 15, 16 and 20 slots, GUI scales
+1–4, 1280×720, 1920×1080 and 640×480 windows. Each case drives the real screen's
+mouse drag/release path, checks intermediate slide geometry and nearest-entry
+snap, reaches and clicks the final stable entry ID, and navigates Home/End. The
+Alolan Vulpix and Hisuian Zorua final entries check the form descriptor and rendered
+sprite/model path. It also checks that browsing leaves the actual synchronized
+party empty.
+
+The Random button is tested through its real client/server payload. Its concrete
+server-authored result is shown and captured before confirmation; Back must not
+grant. Final confirmation must deliver that exact species/form/level once, with
+matching client/server identity and a committed receipt. Stale-token, duplicate
+request and prior-pick rejections follow through the actual network. Identity
+fingerprints are compared inside the launcher and removed from exported reports.
+
+All original PNGs and a run/commit/JAR/SHA-256 scenario manifest are collected in
+`easier-starter-evidence-<commit>`, the existing workflow's single evidence
+artifact. Capture scenarios include two held drags, 13 final-entry views, a
+same-camera no-screen/picker comparison for undimmed world pixels, the Random
+result, the confirmation dialog, and the world after the picker closes. The last
+world frame is not a party-storage inspection; the actual synchronized party and
+server receipt are validated in results.
+
+The setup uses three synthetic test regions and a fixed daylight world. It is not
+a full Unyielding-pack gameplay run or a separate visual demo. Static pixel
+portraits are cached from installed Cobblemon models with the server-authored
+species/aspects; no third-party standalone assets are redistributed. The complete
+source roster remains verified separately. JUnit and server GameTest results are
+headless and have **no screenshots**; simulated reconnect/concurrency coverage
+must not be described as real-client reconnect footage.
+
+This section describes the acceptance requirements. The successful run's generated
+`manifest.json` and `result.json` are the authority for what actually completed.

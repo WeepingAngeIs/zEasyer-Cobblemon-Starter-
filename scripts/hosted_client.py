@@ -230,11 +230,17 @@ with server_log.open("w") as slog, client_log.open("w") as clog:
             time.sleep(1)
         else:
             raise RuntimeError("Disposable server did not become ready within four minutes")
+        # A deterministic daylight world makes the no-dimming UI evidence readable.
+        # These console commands apply only to the disposable loopback CI world.
+        server.stdin.write("time set noon\nweather clear\ngamerule doDaylightCycle false\n"
+                           "gamerule doWeatherCycle false\ngamerule doMobSpawning false\n"
+                           "gamerule spawnRadius 0\nsetworldspawn 0 -60 0\n")
+        server.stdin.flush()
         print("Disposable server ready; starting the actual rendered client.", flush=True)
         env = dict(os.environ, LIBGL_ALWAYS_SOFTWARE="1", ALSOFT_DRIVERS="null")
         client = subprocess.Popen(["xvfb-run", "-a", "-s", "-screen 0 1920x1080x24", "bash", str(client_script)],
                                   stdout=clog, stderr=subprocess.STDOUT, env=env, start_new_session=True)
-        client.wait(timeout=420)
+        client.wait(timeout=600)
         # Let the real disconnect reach the server before stopping it and clearing the service.
         server_report = await_server_evidence()
         require(client_result_path.is_file(), f"Rendered client did not write result.json; see {client_log}")
@@ -244,15 +250,65 @@ with server_log.open("w") as slog, client_log.open("w") as clog:
         require(client.returncode == 0, f"Rendered client exited abnormally ({client.returncode})")
         require(server_report is not None and server_report.get("passed") is True,
                 f"Actual server party/receipt evidence did not pass; see {server_log}")
-        require(client_report.get("clientPokemonUuid") == server_report.get("pokemonUuid")
-                and client_report.get("clientPokemonUuid"), "Client and server did not observe the same granted Pokémon UUID")
+        require(client_report.get("clientPokemonIdentityFingerprint") == server_report.get("pokemonIdentityFingerprint")
+                and client_report.get("clientPokemonIdentityFingerprint"),
+                "Client and server did not observe the same granted Pokémon identity")
+        require(client_report.get("confirmedEntryId") == server_report.get("entryId"),
+                "Server committed another entry than the shown Random result")
+        require(client_report.get("randomPreviewMatchesGrantedPokemon") is True
+                and client_report.get("randomResultShownBeforeConfirmation") is True
+                and client_report.get("confirmationCancelDidNotGrant") is True,
+                "Random preview/confirmation did not complete through the real client")
+        client_report["clientServerPokemonIdentityMatches"] = True
+        server_report["clientServerPokemonIdentityMatches"] = True
+        client_report.pop("clientPokemonIdentityFingerprint", None)
+        server_report.pop("pokemonIdentityFingerprint", None)
+        client_result_path.write_text(json.dumps(client_report, indent=2) + "\n")
+        server_evidence_path.write_text(json.dumps(server_report, indent=2) + "\n")
         for role, report in (("client", client_report), ("server", server_report)):
             runtime = report.get("packagedArtifact", {})
             require(runtime.get("sha256") == artifact_hash and runtime.get("primaryFile") == str(artifact),
                     f"{role} did not verify the exact packaged addon artifact")
         artifact_audit["clientAndServerVerifiedExactJar"] = True
-        artifact_audit["clientServerPokemonUuid"] = client_report["clientPokemonUuid"]
+        artifact_audit["clientServerPokemonIdentityMatches"] = True
         print("Actual rendered client/server probe passed.", flush=True)
+        captures = client_report.get("captures", [])
+        expected_captures = 13 + 2 + 2 + 3  # final entries, held drags, world baseline/picker pair, Random/confirm/post-grant
+        require(len(captures) == expected_captures, "Required roulette screenshots are incomplete")
+        require(client_report.get("outsideChromeWorldUndimmed") is True,
+                "Paired actual-frame world comparison did not pass")
+        for capture in captures:
+            image = client_evidence_dir / capture["file"]
+            require(image.is_file() and sha256(image) == capture["sha256"],
+                    "Original capture bytes differ from the client-side screenshot receipt")
+        manifest = {
+            "run": "https://github.com/WeepingAngeIs/zEasyer-Cobblemon-Starter-/actions/runs/" + os.environ["GITHUB_RUN_ID"],
+            "runId": os.environ["GITHUB_RUN_ID"], "commit": os.environ["GITHUB_SHA"],
+            "jar": artifact.name, "jarSha256": artifact_hash, "jarBytes": artifact.stat().st_size,
+            "namedEvidenceArtifact": "easier-starter-evidence-" + os.environ["GITHUB_SHA"],
+            "scope": client_report["scope"], "separateVisualDemo": False,
+            "syntheticFixture": "Three disposable test regions containing 15, 16 and 20 slots; full Unyielding pack gameplay is not claimed",
+            "spriteScope": "Static pixel portraits cached from the installed Cobblemon renderer with server-authored species/aspects; no standalone Cobblemon assets are bundled",
+            "originalCaptures": captures,
+            "results": "runs/client/ci-client/result.json and runs/server/client-network-server-evidence.json record actual real-client grants and rejection outcomes",
+            "headlessEvidence": {
+                "screenshots": False,
+                "scope": "JUnit and actual-server GameTests use headless execution; simulated reconnect/concurrency coverage is not client footage",
+                "reports": ["build/test-results/test/", "runs/gameTestServer/easierstarter-runtime-evidence.json"]},
+            "privacy": "No player/world saves or inspection tokens are included; transient client/server identity fingerprints are removed after equality verification"
+        }
+        (client_evidence_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        (client_evidence_dir / "README.txt").write_text(
+            "EASIER STARTER - ROULETTE REVISION ORIGINAL IN-GAME EVIDENCE\n"
+            + "Run: " + manifest["run"] + "\nCommit: " + manifest["commit"]
+            + "\nJAR: " + artifact.name + "\nSHA-256: " + artifact_hash + "\n\n"
+            + manifest["scope"] + "\n" + manifest["syntheticFixture"] + "\n"
+            + manifest["spriteScope"] + "\n\n"
+            + "Screenshots show actual frames: a paired no-screen/picker world baseline, mid-drag, final-entry snap at 13 size/scale combinations, "
+              "shown server Random result, explicit confirmation, and returned world after grant. "
+              "The final world frame is not a storage inspection; synchronized party and committed receipt checks are in the results.\n\n"
+            + "HEADLESS: no screenshots for unit tests, 21-entry rejection, permission/reload and simulated reconnect/concurrency checks.\n\n"
+            + "\n".join(capture["file"] + " - " + capture["scenario"] for capture in captures) + "\n")
     finally:
         if client is not None and client.poll() is None:
             os.killpg(client.pid, signal.SIGTERM)
@@ -269,6 +325,15 @@ with server_log.open("w") as slog, client_log.open("w") as clog:
                 server.wait(timeout=45)
             except (BrokenPipeError, subprocess.TimeoutExpired):
                 os.killpg(server.pid, signal.SIGTERM)
+        for evidence_path in (client_result_path, server_evidence_path):
+            if evidence_path.is_file():
+                try:
+                    public_report = json.loads(evidence_path.read_text())
+                    public_report.pop("clientPokemonIdentityFingerprint", None)
+                    public_report.pop("pokemonIdentityFingerprint", None)
+                    evidence_path.write_text(json.dumps(public_report, indent=2) + "\n")
+                except json.JSONDecodeError:
+                    pass
         artifact_audit["sha256After"] = sha256(artifact)
         artifact_audit["artifactBytesUnchanged"] = artifact_audit["sha256After"] == artifact_hash
         audit_path.write_text(json.dumps(artifact_audit, indent=2) + "\n")
