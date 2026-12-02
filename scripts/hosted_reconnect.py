@@ -285,11 +285,16 @@ def start_server():
     deadline = time.monotonic() + 240
     while time.monotonic() < deadline:
         require(server.poll() is None, "Disposable dedicated server exited during startup")
-        if "Done (" in path.read_text(errors="replace"):
+        startup = path.read_text(errors="replace")
+        require("Starter roster is unavailable:" not in startup, "Addon failed to initialize its starter roster")
+        # Vanilla prints Done before NeoForge's ServerStartedEvent has finished.
+        # The addon validates/writes its default in that event, then logs ready.
+        # Wait for that boundary; keep the exact file comparison below unchanged.
+        if "Done (" in startup and "Easier Starter loaded 16 regions / 153 entries, revision " in startup:
             break
         time.sleep(1)
     else:
-        raise RuntimeError("Disposable dedicated server did not become ready")
+        raise RuntimeError("Disposable dedicated server and starter addon did not both become ready")
     require(config_path.is_file() and json.loads(config_path.read_text()) == source,
             "Actual default-created roster differs from the exact packaged source")
     server.stdin.write("time set noon\nweather clear\ngamerule doDaylightCycle false\n"
@@ -480,6 +485,8 @@ try:
             "normalKeyboardChoiceGrantedExactlyOnce": True, "keyboardFocusNavigationVerified": True,
             "wrappedWarningAndStackedButtonsUnobstructed": True, "nativeReminderVisibleAndUnmodified": True,
             "candidateJarRebuilt": False, "productionSourceUnchangedFromCandidate": True,
+            "fixtureWaitsForVanillaAndAddonReadiness": True,
+            "priorAttemptStoppedBeforeClient": "https://github.com/WeepingAngeIs/zEasyer-Cobblemon-Starter-/actions/runs/46933526611",
             "reusedRosterRestartRun": "https://github.com/WeepingAngeIs/zEasyer-Cobblemon-Starter-/actions/runs/46833123125",
             "reusedWithoutRerun": "Same beta.3 candidate's 1280x720 scale-3 fix and mouse-confirmation pass: run 46851644681. Earlier beta.2 roster/restart, Escape and headless/synthetic suites remain prior evidence and are not repeated.",
         })
