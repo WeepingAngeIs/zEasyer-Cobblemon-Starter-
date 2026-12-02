@@ -3,7 +3,7 @@ plugins {
     id 'net.neoforged.moddev' version '2.0.149'
 }
 group = 'dev.anya.easierstarter'
-version = '0.1.0-beta.3'
+version = '0.1.0-beta.4'
 base { archivesName = 'Easier-Cobblemon-Starter' }
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 repositories {

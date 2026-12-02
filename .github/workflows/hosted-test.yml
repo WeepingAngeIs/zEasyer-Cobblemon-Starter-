@@ -9,7 +9,7 @@ on:
         required: true
         default: 'full'
         type: choice
-        options: [full, roster-reconnect, first-pick-scale, confirmation-clearance, compact-choice]
+        options: [full, roster-reconnect, first-pick-scale, confirmation-clearance, compact-choice, compact-clearance]
 permissions:
   contents: read
   actions: read
@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   verify:
-    if: ${{ !contains(github.event.head_commit.message, '[roster-reconnect]') && !contains(github.event.head_commit.message, '[first-pick-scale]') && !contains(github.event.head_commit.message, '[confirmation-clearance]') && !contains(github.event.head_commit.message, '[compact-choice]') && inputs.scope != 'roster-reconnect' && inputs.scope != 'first-pick-scale' && inputs.scope != 'confirmation-clearance' && inputs.scope != 'compact-choice' }}
+    if: ${{ !contains(github.event.head_commit.message, '[roster-reconnect]') && !contains(github.event.head_commit.message, '[first-pick-scale]') && !contains(github.event.head_commit.message, '[confirmation-clearance]') && !contains(github.event.head_commit.message, '[compact-choice]') && !contains(github.event.head_commit.message, '[compact-clearance]') && inputs.scope != 'roster-reconnect' && inputs.scope != 'first-pick-scale' && inputs.scope != 'confirmation-clearance' && inputs.scope != 'compact-choice' && inputs.scope != 'compact-clearance' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -402,6 +402,68 @@ jobs:
         if: always()
         with:
           name: easier-starter-compact-choice-evidence-${{ github.sha }}
+          path: build/compact-choice-evidence/
+          if-no-files-found: warn
+          retention-days: 30
+  compact-clearance:
+    if: ${{ contains(github.event.head_commit.message, '[compact-clearance]') || inputs.scope == 'compact-clearance' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.2.1'
+          cache-read-only: false
+      - name: Fetch exact beta.3 only for binary comparison
+        uses: actions/download-artifact@v4
+        with:
+          name: easier-starter-confirmation-clearance-tested-9759456e1c996e4e593c6b1dbf7fa60e58d09750
+          run-id: 46851644681
+          github-token: ${{ github.token }}
+          path: build/baseline-input
+      - name: Reuse original compact before-image without rerunning beta.3
+        uses: actions/download-artifact@v4
+        with:
+          name: easier-starter-compact-choice-evidence-40b887c5d52ee5cadf605da601115b5963beca08
+          run-id: 46934257931
+          github-token: ${{ github.token }}
+          path: build/compact-before-input
+      - name: Build the exact new JAR and prepare the approved fixture
+        run: gradle --no-daemon -PclientProbe jar createClientLaunchScript createServerLaunchScript
+      - name: Require identical roster, grant code and dependency pins; retain original before-image
+        run: python3 scripts/verify_compact_candidate.py
+      - name: Prepare the approved virtual display
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb libgl1-mesa-dri libxcursor1 libxrandr2 libxi6 libxinerama1 libasound2t64
+      - name: Verify compact normal keyboard choice and capture corrected foreground card
+        env:
+          EASIER_STARTER_COMPACT_CHOICE: '1'
+          EASIER_STARTER_COMPACT_CLEARANCE: '1'
+        run: python3 scripts/hosted_reconnect.py
+      - name: Upload exact tested candidate and binary comparison
+        uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: easier-starter-compact-clearance-tested-${{ github.sha }}
+          path: |
+            build/libs/*.jar
+            build/compact-choice-evidence/verification.json
+            build/compact-choice-evidence/candidate-comparison.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload one evidence artifact with attributed original before and after captures
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: easier-starter-compact-clearance-evidence-${{ github.sha }}
           path: build/compact-choice-evidence/
           if-no-files-found: warn
           retention-days: 30

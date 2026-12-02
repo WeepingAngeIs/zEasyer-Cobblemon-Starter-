@@ -22,6 +22,9 @@ if os.environ.get("EASIER_STARTER_FIRST_PICK_SCALE") not in (None, "3"):
 FOCUSED_SCALE3 = os.environ.get("EASIER_STARTER_FIRST_PICK_SCALE") == "3"
 CLEARANCE = os.environ.get("EASIER_STARTER_CONFIRMATION_CLEARANCE") == "1"
 COMPACT = os.environ.get("EASIER_STARTER_COMPACT_CHOICE") == "1"
+COMPACT_CLEARANCE = os.environ.get("EASIER_STARTER_COMPACT_CLEARANCE") == "1"
+if COMPACT_CLEARANCE and not COMPACT:
+    raise SystemExit("Compact clearance requires the compact fixture.")
 if COMPACT and (FOCUSED_SCALE3 or CLEARANCE):
     raise SystemExit("The compact keyboard choice must run alone, without the passed scale-3 case.")
 if CLEARANCE and not FOCUSED_SCALE3:
@@ -190,13 +193,13 @@ audit_path = client_evidence_dir / "packaged-artifact-inputs.json"
 audit_path.write_text(json.dumps(artifact_audit, indent=2) + "\n")
 print(f"Testing exact packaged addon: {artifact.name} SHA-256 {artifact_hash}", flush=True)
 
-CANDIDATE_COMMIT = "9759456e1c996e4e593c6b1dbf7fa60e58d09750" if COMPACT else os.environ["GITHUB_SHA"] if CLEARANCE else "e884239df15756fa7f244754247d358b8fe41634"
+CANDIDATE_COMMIT = os.environ["GITHUB_SHA"] if CLEARANCE or COMPACT_CLEARANCE else "9759456e1c996e4e593c6b1dbf7fa60e58d09750" if COMPACT else "e884239df15756fa7f244754247d358b8fe41634"
 BASELINE_RUN = "46851644681" if COMPACT else "46731529341"
-CANDIDATE_BUILD_RUN = os.environ["GITHUB_RUN_ID"] if CLEARANCE else BASELINE_RUN
-candidate_comparison = json.loads((root / "build/confirmation-clearance-input.json").read_text()) if CLEARANCE else None
-EXPECTED_JAR = "8f8dccae610914267376db6fa0dedc04d2ef454a15c9b2d2cf3ce9beabceaf34" if COMPACT else candidate_comparison["sha256"] if CLEARANCE else "56cec0d118d14cbbcac2d04969c6027b5e27024a2a56729660d659569d9e741c"
+CANDIDATE_BUILD_RUN = os.environ["GITHUB_RUN_ID"] if CLEARANCE or COMPACT_CLEARANCE else BASELINE_RUN
+candidate_comparison = json.loads((root / ("build/compact-clearance-input.json" if COMPACT_CLEARANCE else "build/confirmation-clearance-input.json")).read_text()) if CLEARANCE or COMPACT_CLEARANCE else None
+EXPECTED_JAR = candidate_comparison["sha256"] if CLEARANCE or COMPACT_CLEARANCE else "8f8dccae610914267376db6fa0dedc04d2ef454a15c9b2d2cf3ce9beabceaf34" if COMPACT else "56cec0d118d14cbbcac2d04969c6027b5e27024a2a56729660d659569d9e741c"
 EXPECTED_SOURCE = "591835a82ae1bfdc72ef8e07292eae6ea82cd9cd2c2f5971bc41263907d24e6d"
-if CLEARANCE:
+if CLEARANCE or COMPACT_CLEARANCE:
     require(candidate_comparison["commit"] == CANDIDATE_COMMIT
             and candidate_comparison["run_id"] == CANDIDATE_BUILD_RUN
             and candidate_comparison["file"] == artifact.name
@@ -486,13 +489,23 @@ try:
             "species": "cobblemon:cubone", "form": client_report["namedChoice"]["formName"], "level": 10,
             "normalKeyboardChoiceGrantedExactlyOnce": True, "keyboardFocusNavigationVerified": True,
             "wrappedWarningAndStackedButtonsUnobstructed": True, "nativeReminderVisibleAndUnmodified": True,
-            "candidateJarRebuilt": False, "productionSourceUnchangedFromCandidate": True,
+            "candidateJarRebuilt": COMPACT_CLEARANCE, "productionSourceUnchangedFromCandidate": not COMPACT_CLEARANCE,
             "fixtureWaitsForVanillaAndAddonReadiness": True,
             "priorAttemptStoppedBeforeClient": "https://github.com/WeepingAngeIs/zEasyer-Cobblemon-Starter-/actions/runs/46933526611",
             "priorAttemptStoppedOnTabReturnValue": "https://github.com/WeepingAngeIs/zEasyer-Cobblemon-Starter-/actions/runs/46933960794",
             "reusedRosterRestartRun": "https://github.com/WeepingAngeIs/zEasyer-Cobblemon-Starter-/actions/runs/46833123125",
             "reusedWithoutRerun": "Same beta.3 candidate's 1280x720 scale-3 fix and mouse-confirmation pass: run 46851644681. Earlier beta.2 roster/restart, Escape and headless/synthetic suites remain prior evidence and are not repeated.",
         })
+        if COMPACT_CLEARANCE:
+            verification.update({
+                "scope": "New beta.4 confirmation foreground fix at 640x480 GUI scale 2; normal Cubone choice through actual Right/Enter/Tab/Enter screen input",
+                "serverGrantNetworkAndRosterBytesUnchanged": True,
+                "changedJarEntries": candidate_comparison["changedJarEntries"],
+                "priorCompactRun": "https://github.com/WeepingAngeIs/zEasyer-Cobblemon-Starter-/actions/runs/46934257931",
+                "priorCompactVisualFinding": "beta.3 granted correctly, but original screenshot showed footer text crossing Back; prior automated geometry pass was insufficient",
+                "visualReviewRequired": "Inspect original compact-keyboard-confirmation.png for Back-label clearance; geometry assertions alone do not establish paint order",
+                "reusedWithoutRerun": "Prior beta.3 1280x720 GUI-scale-3 mouse pass: run 46851644681. Prior beta.2 roster/restart: run 46833123125 and headless/synthetic suites: run 46731529341. These remain prior-candidate evidence, not new beta.4 suite passes.",
+            })
     elif FOCUSED_SCALE3:
         verification.update({
             "scope": ("New confirmation layout at GUI scale 3: native reminder remains visible, complete warning is clear, actual Back and Confirm choice clicks"
@@ -517,12 +530,20 @@ try:
                              "postGrantReconnectProtected": True, "cleanServerRestartProtected": True, "actualAdminPreviewReadOnly": True})
     (client_evidence_dir / "verification.json").write_text(json.dumps(verification, indent=2) + "\n")
     manifest = dict(verification, run="https://github.com/WeepingAngeIs/zEasyer-Cobblemon-Starter-/actions/runs/" + os.environ["GITHUB_RUN_ID"],
-                    namedEvidenceArtifact=("easier-starter-compact-choice-evidence-" if COMPACT else "easier-starter-confirmation-clearance-evidence-" if CLEARANCE else
+                    namedEvidenceArtifact=("easier-starter-compact-clearance-evidence-" if COMPACT_CLEARANCE else "easier-starter-compact-choice-evidence-" if COMPACT else "easier-starter-confirmation-clearance-evidence-" if CLEARANCE else
                                            "easier-starter-first-pick-scale-evidence-" if FOCUSED_SCALE3 else "easier-starter-roster-reconnect-evidence-") + os.environ["GITHUB_SHA"],
                     separateVisualDemo=False, syntheticRoster=False, originalCaptures=captures, phases=reports,
                     privacy="Original screenshots and structured results only; private handoff tokens, player/world saves, identity fingerprints and raw logs excluded")
     (client_evidence_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     scenario_description = (
+        ("New beta.4 changes only confirmation drawing and version metadata. The foreground card is drawn after "
+         "flushing underlying text and uses its own restored drawing depth so the compact footer cannot paint across Back. "
+         "One actual 640x480 GUI-scale-2 client uses Right, Enter, Tab, Enter to choose and confirm the exact original "
+         "Cubone. The prior beta.3 screenshot with the overlap is retained unchanged under prior-run-46934257931, "
+         "with its own run/commit/hash and failed visual-review scope. Current capture hashes describe this new JAR. "
+         "Review the new original confirmation image for label clearance; automatic geometry checks cannot prove paint order. "
+         "No prior 1280x720, headless, matrix, reconnect/restart or Random sequence is rerun.\n\n")
+        if COMPACT_CLEARANCE else
         ("One fresh actual Minecraft client reuses the exact unchanged beta.3 JAR, natively resizes to 640x480 "
          "and uses GUI scale 2. Right Arrow selects the original second Kanto entry, Cubone level 10; Enter "
          "opens normal confirmation with Back focused by default; Tab moves focus to Confirm choice; Enter "
@@ -568,7 +589,8 @@ try:
         + "\n".join(capture["file"] + " — " + capture["scenario"] for capture in captures) + "\n")
     artifact_audit["verifiedRealClientConnections"] = len(reports)
     artifact_audit["verifiedServerProcesses"] = server_processes
-    print("Normal compact keyboard starter choice passed on the unchanged beta.3 JAR." if COMPACT else
+    print("Compact beta.4 keyboard/grant assertions passed; original confirmation screenshot requires visual review." if COMPACT_CLEARANCE else
+          "Normal compact keyboard starter choice passed on the unchanged beta.3 JAR." if COMPACT else
           "Focused GUI scale 3 confirmation clearance and actual button clicks passed." if CLEARANCE else
           "Focused GUI scale 3 first-pick confirmation passed." if FOCUSED_SCALE3 else "Exact source roster and all real reconnect/restart checks passed.", flush=True)
 finally:

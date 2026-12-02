@@ -264,7 +264,16 @@ public final class PickerScreen extends Screen {
             super.render(graphics, mouseX, mouseY, partialTick);
             confirmYesButton.visible = true;
             confirmBackButton.visible = true;
-            renderConfirmation(graphics, mouseX, mouseY, partialTick);
+            // Finish underlying text batches before drawing the foreground card.
+            // At compact sizes the stacked Back button crosses the footer;
+            // those earlier glyphs must not paint over the actual button label.
+            graphics.flush();
+            graphics.pose().pushPose();
+            graphics.pose().translate(0, 0, 400);
+            try {
+                renderConfirmation(graphics, mouseX, mouseY, partialTick);
+                graphics.flush();
+            } finally { graphics.pose().popPose(); }
         } else {
             super.render(graphics, mouseX, mouseY, partialTick);
             if (!draggingStrip && !draggingRegions) renderEntryTooltip(graphics, mouseX, mouseY);

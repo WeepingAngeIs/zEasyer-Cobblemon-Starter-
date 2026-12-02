@@ -49,6 +49,7 @@ public final class UnyieldingReconnectClient {
     private static final String SCALE3 = "scale3-confirm";
     private static final boolean CLEARANCE = "1".equals(System.getenv("EASIER_STARTER_CONFIRMATION_CLEARANCE"));
     private static final boolean COMPACT = "1".equals(System.getenv("EASIER_STARTER_COMPACT_CHOICE"));
+    private static final boolean COMPACT_CLEARANCE = "1".equals(System.getenv("EASIER_STARTER_COMPACT_CLEARANCE"));
     private static String phase;
     private static Path output;
     private static Path privateState;
@@ -77,12 +78,14 @@ public final class UnyieldingReconnectClient {
         phase = System.getenv("EASIER_STARTER_RECONNECT_PHASE");
         require(List.of("before-pick", "choose", "reconnect", "restart", SCALE3, "compact-choice").contains(phase), "Unknown focused client phase");
         require(!COMPACT || "compact-choice".equals(phase) && !CLEARANCE, "Compact choice fixture mode is ambiguous");
+        require(!COMPACT_CLEARANCE || COMPACT, "Compact clearance requires the compact fixture");
         output = Path.of(System.getenv("EASIER_STARTER_RECONNECT_EVIDENCE")).resolve(phase);
         privateState = Path.of(System.getenv("EASIER_STARTER_RECONNECT_PRIVATE"));
         startedNanos = System.nanoTime();
         RESULT.addProperty("phase", phase);
         RESULT.addProperty("scope", COMPACT
-                ? "Unchanged packaged beta.3; actual 640x480 GUI-scale-2 client, native window resize, normal Cubone choice using Screen.keyPressed Right/Enter/Tab/Enter over real loopback TCP"
+                ? (COMPACT_CLEARANCE ? "Exact new packaged beta.4; " : "Unchanged packaged beta.3; ")
+                    + "actual 640x480 GUI-scale-2 client, native window resize, normal Cubone choice using Screen.keyPressed Right/Enter/Tab/Enter over real loopback TCP"
                 : CLEARANCE
                 ? "Exact new packaged candidate; actual rendered GUI scale 3 client, visible Cobblemon reminder, full confirmation warning, real Back and Confirm choice screen clicks"
                 : phase.equals(SCALE3)
@@ -208,7 +211,8 @@ public final class UnyieldingReconnectClient {
                     noGrant("browsing the normal compact keyboard choice");
                     RESULT.addProperty("selectionMethod", "Right Arrow chooses the second original Kanto entry; Enter opens confirmation; Tab focuses Confirm choice; Enter commits");
                     RESULT.add("namedChoice", GSON.toJsonTree(confirmedView));
-                    capture("compact-selected.png", "Unchanged beta.3: normal Cubone level-10 preview after Right Arrow at 640x480, GUI scale 2; no grant", Stage.CONFIRM_OPEN, true);
+                    capture("compact-selected.png", (COMPACT_CLEARANCE ? "Exact new beta.4: " : "Unchanged beta.3: ")
+                            + "normal Cubone level-10 preview after Right Arrow at 640x480, GUI scale 2; no grant", Stage.CONFIRM_OPEN, true);
                 }
                 case SCALE3_NAMED_WAIT -> {
                     PickerScreen screen = picker();

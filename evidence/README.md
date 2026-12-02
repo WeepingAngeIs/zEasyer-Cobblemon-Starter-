@@ -2,6 +2,14 @@
 
 This document describes the preserved inputs and the hosted checks implemented in this branch. The exact run's JSON/XML reports, source commit and artifact fingerprint establish what passed. A check listed below is implemented coverage, not evidence that it completed successfully in every run. Use the successful run and fingerprint delivered with the test JAR.
 
+## Compact confirmation foreground fix (beta.4)
+
+[Run 46934257931](https://github.com/WeepingAngeIs/zEasyer-Cobblemon-Starter-/actions/runs/46934257931), verification commit `40b887c5d52ee5cadf605da601115b5963beca08`, completed the new 640x480 / GUI-scale-2 keyboard choice on the unchanged beta.3 JAR. Right selected original Kanto Cubone, Enter opened confirmation with Back focused, Tab moved focus to Confirm choice, and Enter granted the exact inspected level-10 Normal-form Cubone once. Native Tab moved focus despite returning false; the helper records both the return and the actual focus transition.
+
+**The automated pass is not a clean visual pass.** Inspection of original `compact-keyboard-confirmation.png` (SHA-256 `157b98423344da7e42af3fd36e185b48e8c6836e99500f7e664f21de0abe4480`) revealed underlying footer text painted across Back. Geometry assertions had proved clearance from Cobblemon's reminder but did not cover render ordering. Beta.4 flushes the underlying GUI batches and renders the existing confirmation card/buttons at a separate drawing depth, restoring the pose afterward. It changes no layout rectangles, inputs, roster or grant code.
+
+The focused `[compact-clearance]` job builds only on standard hosted Ubuntu, compares every packaged entry with exact beta.3, and permits only `PickerScreen.class` plus version metadata to differ. It then repeats the compact case because of this confirmed visual defect; no 1280x720, synthetic matrix, headless, reconnect/restart or Random sequence is rerun. The one `easier-starter-compact-clearance-evidence-<commit>` artifact contains current originals and the unchanged prior confirmation image under `prior-run-46934257931`, with separate provenance and a failed visual-review label. Inspect the new original image before declaring the rendering fix passed.
+
 ## Normal compact keyboard choice (unchanged beta.3)
 
 The `[compact-choice]` scope targets the previously uncovered **normal final choice at 640×480, GUI scale 2, using keyboard navigation**. Earlier beta.2 compact coverage exercised synthetic-roster browsing; the beta.3 confirmation fix was verified at 1280×720, scale 3. Those passes remain at their original runs and are skipped here.
