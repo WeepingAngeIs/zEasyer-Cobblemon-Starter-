@@ -396,9 +396,11 @@ try:
                         "Compact grant differs from its preserved normal source entry")
                 keys = client_report["actualScreenKeyInputs"]
                 require([key["action"] for key in keys] == ["RIGHT", "ENTER_OPEN", "TAB", "ENTER_CONFIRM"]
-                        and all(key["handledByActualScreen"] is True and key["guiScale"] == 2 for key in keys)
+                        and all(key["dispatchedToActualScreen"] is True and key["guiScale"] == 2 for key in keys)
+                        and all(keys[index]["keyPressedReturned"] is True for index in (0, 1, 3))
                         and keys[0]["selectedBefore"] == "kanto-voltorb" and keys[0]["selectedAfter"] == "kanto-cubone"
-                        and keys[1]["focusAfter"] == "Back" and keys[2]["focusAfter"] == "Confirm choice"
+                        and keys[1]["focusAfter"] == "Back" and keys[2]["focusBefore"] == "Back"
+                        and keys[2]["focusAfter"] == "Confirm choice"
                         and keys[3]["focusBefore"] == "Confirm choice",
                         "Normal keyboard path bypassed actual screen navigation or focus")
                 clearance = client_report["confirmationClearance"]
@@ -487,6 +489,7 @@ try:
             "candidateJarRebuilt": False, "productionSourceUnchangedFromCandidate": True,
             "fixtureWaitsForVanillaAndAddonReadiness": True,
             "priorAttemptStoppedBeforeClient": "https://github.com/WeepingAngeIs/zEasyer-Cobblemon-Starter-/actions/runs/46933526611",
+            "priorAttemptStoppedOnTabReturnValue": "https://github.com/WeepingAngeIs/zEasyer-Cobblemon-Starter-/actions/runs/46933960794",
             "reusedRosterRestartRun": "https://github.com/WeepingAngeIs/zEasyer-Cobblemon-Starter-/actions/runs/46833123125",
             "reusedWithoutRerun": "Same beta.3 candidate's 1280x720 scale-3 fix and mouse-confirmation pass: run 46851644681. Earlier beta.2 roster/restart, Escape and headless/synthetic suites remain prior evidence and are not repeated.",
         })

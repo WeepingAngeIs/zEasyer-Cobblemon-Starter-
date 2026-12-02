@@ -646,12 +646,20 @@ public final class UnyieldingReconnectClient {
         input.addProperty("action", action);
         input.addProperty("focusBefore", focusedName(screen));
         input.addProperty("selectedBefore", screen.selectedEntryIdForTest());
-        require(screen.keyPressed(key, 0, 0), "Actual screen did not handle keyboard input: " + action);
+        boolean returned = screen.keyPressed(key, 0, 0);
         input.addProperty("focusAfter", focusedName(screen));
         input.addProperty("selectedAfter", screen.selectedEntryIdForTest());
-        input.addProperty("handledByActualScreen", true);
+        input.addProperty("dispatchedToActualScreen", true);
+        input.addProperty("keyPressedReturned", returned);
         input.addProperty("guiScale", Minecraft.getInstance().getWindow().getGuiScale());
         KEY_INPUTS.add(input);
+        // Observe Tab's focus effect directly instead of treating the handler's
+        // return value as proof of navigation. Never set focus from the probe.
+        if (key == GLFW.GLFW_KEY_TAB) {
+            require("Back".equals(input.get("focusBefore").getAsString())
+                            && "Confirm choice".equals(input.get("focusAfter").getAsString()),
+                    "Actual Tab input did not move focus from Back to Confirm choice");
+        } else require(returned, "Actual screen did not handle keyboard input: " + action);
     }
 
     private static Button findButton(PickerScreen screen, String text) {
