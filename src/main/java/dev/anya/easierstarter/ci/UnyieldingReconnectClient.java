@@ -41,6 +41,8 @@ public final class UnyieldingReconnectClient {
     private static final JsonObject RESULT = new JsonObject();
     private static final JsonArray CAPTURES = new JsonArray();
     private static final JsonArray MESSAGES = new JsonArray();
+    private static final JsonArray CLICK_HITS = new JsonArray();
+    private static final String SCALE3 = "scale3-confirm";
     private static String phase;
     private static Path output;
     private static Path privateState;
@@ -67,12 +69,14 @@ public final class UnyieldingReconnectClient {
 
     public static void initialize() {
         phase = System.getenv("EASIER_STARTER_RECONNECT_PHASE");
-        require(List.of("before-pick", "choose", "reconnect", "restart").contains(phase), "Unknown reconnect phase");
+        require(List.of("before-pick", "choose", "reconnect", "restart", SCALE3).contains(phase), "Unknown focused client phase");
         output = Path.of(System.getenv("EASIER_STARTER_RECONNECT_EVIDENCE")).resolve(phase);
         privateState = Path.of(System.getenv("EASIER_STARTER_RECONNECT_PRIVATE"));
         startedNanos = System.nanoTime();
         RESULT.addProperty("phase", phase);
-        RESULT.addProperty("scope", "Actual rendered client, fresh process per connection, real loopback TCP; exact supplied Unyielding roster in the unchanged packaged beta.2 JAR");
+        RESULT.addProperty("scope", phase.equals(SCALE3)
+                ? "One actual rendered client over real loopback TCP; manual first pick and Escape-canceled final confirmation at GUI scale 3 using unchanged packaged beta.2"
+                : "Actual rendered client, fresh process per connection, real loopback TCP; exact supplied Unyielding roster in the unchanged packaged beta.2 JAR");
         RESULT.addProperty("syntheticRoster", false);
         RESULT.addProperty("disposablePlayerAndWorld", true);
         RESULT.addProperty("fullUnyieldingPackGameplay", false);
@@ -82,6 +86,7 @@ public final class UnyieldingReconnectClient {
         RESULT.addProperty("runId", System.getenv("GITHUB_RUN_ID"));
         RESULT.add("captures", CAPTURES);
         RESULT.add("messages", MESSAGES);
+        if (phase.equals(SCALE3)) RESULT.add("actualScreenClickHits", CLICK_HITS);
         Consumer<PickerState> receiver = StarterNetwork.clientReceiver;
         StarterNetwork.clientReceiver = state -> {
             if (state != null) {
@@ -110,12 +115,13 @@ public final class UnyieldingReconnectClient {
                     if (minecraft.player == null || minecraft.level == null || minecraft.getConnection() == null) return;
                     joinedNanos = System.nanoTime();
                     minecraft.options.pauseOnLostFocus = false;
-                    minecraft.options.guiScale().set(2);
+                    minecraft.options.guiScale().set(phase.equals(SCALE3) ? 3 : 2);
                     minecraft.resizeDisplay();
                     move(Stage.SETUP_WAIT);
                 }
                 case SETUP_WAIT -> {
-                    if (!settled() || party() == null || ticks - stageTick < 30) return;
+                    // The focused screenshot waits for ordinary join toasts; no toast or chat content is edited.
+                    if (!settled() || party() == null || ticks - stageTick < (phase.equals(SCALE3) ? 240 : 30)) return;
                     RESULT.add("packagedArtifact", GSON.toJsonTree(PackagedArtifactEvidence.verify()));
                     try (var stream = EasierStarter.class.getResourceAsStream("/presets/unyielding.json")) {
                         require(stream != null, "Bundled preset missing");
@@ -124,8 +130,11 @@ public final class UnyieldingReconnectClient {
                     require(expectedRoster.regions().size() == 16 && expectedRoster.regions().stream()
                             .mapToInt(region -> region.entries().size()).sum() == 153, "Unexpected bundled roster size");
                     require(minecraft.getWindow().getWidth() == 1280 && minecraft.getWindow().getHeight() == 720
-                            && minecraft.getWindow().getGuiScale() == 2.0, "Focused fixture resolution or GUI scale changed");
-                    if (phase.equals("before-pick")) {
+                            && minecraft.getWindow().getGuiScale() == (phase.equals(SCALE3) ? 3.0 : 2.0), "Focused fixture resolution or GUI scale changed");
+                    RESULT.addProperty("effectiveGuiScale", minecraft.getWindow().getGuiScale());
+                    RESULT.addProperty("physicalWidth", minecraft.getWindow().getWidth());
+                    RESULT.addProperty("physicalHeight", minecraft.getWindow().getHeight());
+                    if (phase.equals("before-pick") || phase.equals(SCALE3)) {
                         noGrant("first full-roster opening");
                         command("easierstarter");
                         move(Stage.OPEN_WAIT);
@@ -154,7 +163,10 @@ public final class UnyieldingReconnectClient {
                     verifyRoster(screen);
                     require(!screen.stateForTest().preview(), "Expected eligible player session");
                     noGrant("browsing the exact source roster");
-                    if (phase.equals("before-pick")) {
+                    if (phase.equals(SCALE3)) {
+                        selectByUi("region-galar", "galar-zorua-hisuian");
+                        move(Stage.SCALE3_NAMED_WAIT);
+                    } else if (phase.equals("before-pick")) {
                         require("kanto-voltorb".equals(screen.selectedEntryIdForTest()), "Source first entry changed");
                         capture("source-kanto.png", "Exact bundled source roster: first Kanto entry, pixel strip and undimmed world", Stage.SELECT_ALOLA, true);
                     } else {
@@ -163,6 +175,17 @@ public final class UnyieldingReconnectClient {
                         RESULT.addProperty("freshSessionAfterRealReconnect", true);
                         move(Stage.RANDOM_START);
                     }
+                }
+                case SCALE3_NAMED_WAIT -> {
+                    PickerScreen screen = picker();
+                    if (!settled() || !ready(screen)) return;
+                    regional(screen, "galar-zorua-hisuian", "cobblemon:zorua", "Hisui", "hisuian");
+                    noGrant("manually selecting the named source entry at GUI scale 3");
+                    confirmedState = screen.stateForTest();
+                    confirmedView = confirmedState.entries().get(screen.selectedEntryIdForTest());
+                    RESULT.addProperty("selectionMethod", "Manual region-tab click and roulette scroll; no Random request");
+                    RESULT.add("namedChoice", GSON.toJsonTree(confirmedView));
+                    capture("scale3-named-choice.png", "Manual first-pick preview of the exact source Hisuian Zorua at GUI scale 3, 1280x720", Stage.CONFIRM_OPEN, true);
                 }
                 case SELECT_ALOLA -> {
                     selectByUi("region-alola", "alola-vulpix-alolan");
@@ -230,17 +253,34 @@ public final class UnyieldingReconnectClient {
                 }
                 case CONFIRM_PANEL -> {
                     if (!settled()) return;
-                    capture("source-confirmation.png", "Explicit confirmation of the source-roster Random result after a real reconnect", Stage.CONFIRM_CANCEL, true);
+                    capture(phase.equals(SCALE3) ? "scale3-confirmation.png" : "source-confirmation.png",
+                            phase.equals(SCALE3) ? "Visible final confirmation and hitboxes at GUI scale 3 before Escape cancellation"
+                                    : "Explicit confirmation of the source-roster Random result after a real reconnect", Stage.CONFIRM_CANCEL, true);
                 }
                 case CONFIRM_CANCEL -> {
-                    clickButton(picker(), "Back");
+                    if (phase.equals(SCALE3)) {
+                        PickerScreen screen = picker();
+                        require(screen.keyPressed(GLFW.GLFW_KEY_ESCAPE, 0, 0), "Escape was not handled by final confirmation");
+                        require(Minecraft.getInstance().screen == screen && Boolean.FALSE.equals(field(screen, "confirming")),
+                                "Escape closed the picker or left confirmation active");
+                        require(confirmedView.id().equals(screen.selectedEntryIdForTest())
+                                && confirmedState.inspectionToken().equals(screen.stateForTest().inspectionToken()),
+                                "Escape changed the inspected choice or its server token");
+                    } else clickButton(picker(), "Back");
                     noGrant("canceling confirmation");
-                    RESULT.addProperty("confirmationBackDidNotGrant", true);
-                    move(Stage.CONFIRM_COMMIT);
+                    RESULT.addProperty(phase.equals(SCALE3) ? "confirmationEscapeDidNotGrant" : "confirmationBackDidNotGrant", true);
+                    if (phase.equals(SCALE3)) move(Stage.SCALE3_CANCEL_SETTLE);
+                    else move(Stage.CONFIRM_COMMIT);
+                }
+                case SCALE3_CANCEL_SETTLE -> {
+                    if (!settled() || !ready(picker())) return;
+                    noGrant("waiting after Escape canceled the final confirmation");
+                    RESULT.addProperty("escapeRetainedExactInspectionAndEntry", true);
+                    capture("scale3-after-escape.png", "Escape returned to the same inspected first-pick candidate without granting or closing the picker", Stage.CONFIRM_COMMIT, true);
                 }
                 case CONFIRM_COMMIT -> {
                     if (!settled() || !ready(picker())) return;
-                    require(confirmedView.id().equals(picker().selectedEntryIdForTest()), "Confirmation changed the Random result");
+                    require(confirmedView.id().equals(picker().selectedEntryIdForTest()), "Confirmation changed the displayed candidate");
                     confirmedState = picker().stateForTest();
                     clickButton(picker(), "Confirm");
                     clickButton(picker(), "Confirm choice");
@@ -252,14 +292,16 @@ public final class UnyieldingReconnectClient {
                     Pokemon pokemon = party().getFirst();
                     require(confirmedView.speciesId().equals(pokemon.getSpecies().getResourceIdentifier().toString())
                             && confirmedView.formName().equals(pokemon.getForm().getName()) && confirmedView.level() == pokemon.getLevel()
-                            && pokemon.getAspects().containsAll(confirmedView.aspects()), "Grant differs from the visible Random candidate");
+                            && pokemon.getAspects().containsAll(confirmedView.aspects()), "Grant differs from the visible candidate");
                     require(confirmedState.inspectionToken().equals(pokemon.getUuid().toString()), "Prepared candidate identity was rerolled");
                     JsonObject granted = privateChoice();
                     granted.addProperty("pokemonUuid", pokemon.getUuid().toString());
                     writePrivate("granted.json", granted);
                     verifyGrantedParty(granted);
-                    RESULT.addProperty("visibleRandomCandidateGrantedExactlyOnce", true);
-                    capture("source-after-confirm.png", "Picker closed after the confirmed full-roster Random choice; actual party and receipt checked separately", Stage.FINISH_WAIT, false);
+                    RESULT.addProperty(phase.equals(SCALE3) ? "namedCandidateGrantedExactlyOnce" : "visibleRandomCandidateGrantedExactlyOnce", true);
+                    capture(phase.equals(SCALE3) ? "scale3-after-confirm.png" : "source-after-confirm.png",
+                            phase.equals(SCALE3) ? "Reopened confirmation granted the same Hisuian Zorua once at GUI scale 3; picker closed and party synchronized"
+                                    : "Picker closed after the confirmed full-roster Random choice; actual party and receipt checked separately", Stage.FINISH_WAIT, false);
                 }
                 case POST_REPLAY_START -> {
                     JsonObject granted = readPrivate("granted.json");
@@ -417,7 +459,7 @@ public final class UnyieldingReconnectClient {
                 && pokemon.getAspects().containsAll(expected.aspects()), "Reconnect changed the existing starter identity or appearance");
         RESULT.addProperty("partyCount", 1);
         RESULT.add("retainedStarter", GSON.toJsonTree(expected));
-        RESULT.addProperty("existingStarterIdentityAndAppearancePreserved", true);
+        RESULT.addProperty(phase.equals(SCALE3) ? "confirmedCandidateIdentityAndAppearanceMatched" : "existingStarterIdentityAndAppearancePreserved", true);
         Files.createDirectories(privateState);
         Files.writeString(privateState.resolve("client-identity-" + phase + ".txt"), digest(pokemon.getUuid().toString().getBytes(StandardCharsets.UTF_8)));
     }
@@ -460,6 +502,21 @@ public final class UnyieldingReconnectClient {
                 .filter(candidate -> candidate.visible && candidate.active && text.equals(candidate.getMessage().getString()))
                 .findFirst().orElseThrow(() -> new IllegalStateException("Active button missing: " + text));
         double x = button.getX() + button.getWidth() / 2.0, y = button.getY() + button.getHeight() / 2.0;
+        if (phase.equals(SCALE3)) {
+            var window = Minecraft.getInstance().getWindow();
+            require(button.getX() >= 0 && button.getY() >= 0
+                    && button.getX() + button.getWidth() <= window.getGuiScaledWidth()
+                    && button.getY() + button.getHeight() <= window.getGuiScaledHeight(), "Confirmation button is clipped at GUI scale 3");
+            JsonObject hit = new JsonObject();
+            hit.addProperty("button", text);
+            hit.addProperty("logicalX", x);
+            hit.addProperty("logicalY", y);
+            hit.addProperty("physicalX", x * window.getGuiScale());
+            hit.addProperty("physicalY", y * window.getGuiScale());
+            hit.addProperty("guiScale", window.getGuiScale());
+            hit.addProperty("fullyInsideWindow", true);
+            CLICK_HITS.add(hit);
+        }
         require(screen.mouseClicked(x, y, 0), "Button click not handled: " + text);
         screen.mouseReleased(x, y, 0);
     }
@@ -530,7 +587,7 @@ public final class UnyieldingReconnectClient {
     private enum Stage {
         WAIT_JOIN, SETUP_WAIT, STALE_WAIT, OPEN_WAIT, SELECT_ALOLA, ALOLA_WAIT, SELECT_GALAR, GALAR_WAIT,
         SELECT_PALDEA, PALDEA_WAIT, RANDOM_START, RANDOM_WAIT, SAVE_UNCONFIRMED, CONFIRM_OPEN, CONFIRM_PANEL,
-        CONFIRM_CANCEL, CONFIRM_COMMIT, GRANT_WAIT, POST_REPLAY_START, POST_REPLAY_WAIT, ADMIN_OPEN,
+        CONFIRM_CANCEL, SCALE3_NAMED_WAIT, SCALE3_CANCEL_SETTLE, CONFIRM_COMMIT, GRANT_WAIT, POST_REPLAY_START, POST_REPLAY_WAIT, ADMIN_OPEN,
         ADMIN_WAIT, ADMIN_FORM_WAIT, ADMIN_FORGE, ADMIN_FORGE_WAIT, FINISH_WAIT, CAPTURE_WAIT
     }
 }

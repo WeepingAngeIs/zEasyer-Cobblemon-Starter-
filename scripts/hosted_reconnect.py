@@ -17,13 +17,16 @@ import zipfile
 
 if os.environ.get("GITHUB_ACTIONS") != "true":
     raise SystemExit("This verification is restricted to hosted GitHub Actions.")
+if os.environ.get("EASIER_STARTER_FIRST_PICK_SCALE") not in (None, "3"):
+    raise SystemExit("Only the approved focused GUI scale 3 case is supported.")
+FOCUSED_SCALE3 = os.environ.get("EASIER_STARTER_FIRST_PICK_SCALE") == "3"
 
 root = pathlib.Path.cwd().resolve()
 server_dir = root / "runs/server"
 client_dir = root / "runs/client"
 server_dir.mkdir(parents=True, exist_ok=True)
 client_dir.mkdir(parents=True, exist_ok=True)
-client_evidence_dir = root / "build/unyielding-reconnect-evidence"
+client_evidence_dir = root / ("build/first-pick-scale-evidence" if FOCUSED_SCALE3 else "build/unyielding-reconnect-evidence")
 client_evidence_dir.mkdir(parents=True, exist_ok=True)
 
 
@@ -303,7 +306,7 @@ def await_json(path, seconds=30):
 
 try:
     start_server()
-    for phase in ("before-pick", "choose", "reconnect", "restart"):
+    for phase in (("scale3-confirm",) if FOCUSED_SCALE3 else ("before-pick", "choose", "reconnect", "restart")):
         if phase == "reconnect":
             # Operator preview runs only on the disposable fixture, after its one legitimate starter pick.
             server.stdin.write("op EasierCIBot\n")
@@ -351,6 +354,25 @@ try:
                         and client_report["freshSessionAfterRealReconnect"] is True
                         and client_report["visibleRandomCandidateGrantedExactlyOnce"] is True,
                         "Pre-grant reconnect or source-roster confirmation coverage missing")
+            elif phase == "scale3-confirm":
+                require(client_report["effectiveGuiScale"] == 3
+                        and client_report["confirmationEscapeDidNotGrant"] is True
+                        and client_report["escapeRetainedExactInspectionAndEntry"] is True
+                        and client_report["namedCandidateGrantedExactlyOnce"] is True
+                        and client_report["confirmedCandidateIdentityAndAppearanceMatched"] is True
+                        and client_report["grantAcknowledgments"] == 1
+                        and client_report["errorAcknowledgments"] == 0,
+                        "Focused GUI scale 3 Escape/confirmation edge did not complete")
+                require(server_report["entryId"] == "galar-zorua-hisuian"
+                        and server_report["species"] == "cobblemon:zorua" and server_report["form"] == "Hisui"
+                        and server_report["level"] == 10 and server_report["receiptState"] == "COMMITTED",
+                        "Focused named regional-form grant differs from the exact source entry")
+                hits = client_report["actualScreenClickHits"]
+                require([hit["button"] for hit in hits] == ["Confirm", "Confirm", "Confirm choice"]
+                        and all(hit["guiScale"] == 3 and hit["fullyInsideWindow"] is True for hit in hits),
+                        "Final confirmation was not clicked once through visible scale 3 screen hitboxes")
+                require(not any(message["status"] == "random_offer" for message in client_report["messages"]),
+                        "Focused named choice unexpectedly used Random")
             else:
                 require(client_report["priorPickPreservedAfterRealReconnect"] is True
                         and client_report["duplicateConfirmationsRejected"] == 2
@@ -374,50 +396,71 @@ try:
                         "serverProcess": server_report["serverProcess"]})
         print(f"Passed real connection {phase}: actual party count {server_report['partyCount']}; original captures {len(client_report['captures'])}.", flush=True)
     stop_server()
-    require(len(captures) == 11, "Focused original screenshots incomplete")
-    require([item["connectionOrdinal"] for item in reports] == [1, 2, 3, 1], "Real server login sequence changed")
+    require(len(captures) == (4 if FOCUSED_SCALE3 else 11), "Focused original screenshots incomplete")
+    require([item["connectionOrdinal"] for item in reports] == ([1] if FOCUSED_SCALE3 else [1, 2, 3, 1]), "Real server login sequence changed")
     verification = {
         "passed": True, "file": artifact.name, "sha256": artifact_hash, "bytes": artifact.stat().st_size,
         "candidateCommit": CANDIDATE_COMMIT, "candidateBuildRun": BASELINE_RUN,
         "verificationCommit": os.environ["GITHUB_SHA"], "verificationRun": os.environ["GITHUB_RUN_ID"],
         "minecraft": "1.21.1", "neoforge": "21.1.249", "java": "21", "cobblemon": "1.8.4+1.21.1",
         "sourceConfigSha256": EXPECTED_SOURCE, "sourceRosterGroups": 16, "sourceRosterEntries": 153,
-        "freshActualClientConnections": 4, "dedicatedServerProcesses": server_processes,
-        "clientServerPokemonIdentityPreserved": True, "noGrantBeforeConfirmation": True,
-        "preGrantReconnectStaleChoiceRejected": True, "postGrantReconnectProtected": True,
-        "cleanServerRestartProtected": True, "actualAdminPreviewReadOnly": True,
+        "freshActualClientConnections": len(reports), "dedicatedServerProcesses": server_processes,
+        "clientServerPokemonIdentityMatches": True, "noGrantBeforeConfirmation": True,
         "sourceRosterDefaultAndNetworkMappingVerified": True, "originalCaptureCount": len(captures),
         "reusedGreenRun": "https://github.com/WeepingAngeIs/zEasyer-Cobblemon-Starter-/actions/runs/" + BASELINE_RUN,
         "reusedWithoutRerun": "76 JUnit tests, 547 server assertions and 13 synthetic size/scale scenarios from the exact same candidate",
         "limits": ["Exact supplied approved roster, not a read of a later private live config", "Not the full Unyielding pack",
                    "Software OpenGL and automated screen inputs", "NeoForge development launcher with packaged production JAR and excluded CI helpers",
-                   "Clean server restart; abrupt host power loss is not claimed"]
+                   "Abrupt host power loss is not claimed"]
     }
+    if FOCUSED_SCALE3:
+        verification.update({
+            "scope": "One previously uncovered first-pick edge: GUI scale 3 manual regional-form confirmation, canceled with Escape then reopened and committed",
+            "guiScale": 3, "physicalWidth": 1280, "physicalHeight": 720,
+            "confirmedEntryId": "galar-zorua-hisuian", "species": "cobblemon:zorua", "form": "Hisui", "level": 10,
+            "escapeDidNotGrantOrChangeInspection": True, "namedCandidateGrantedExactlyOnce": True,
+            "finalConfirmationHitboxesVisible": True,
+            "reusedRosterRestartRun": "https://github.com/WeepingAngeIs/zEasyer-Cobblemon-Starter-/actions/runs/46833123125",
+            "reusedWithoutRerun": "Exact-roster/reconnect/restart pass from run 46833123125; 76 JUnit tests, 547 server assertions and 13 synthetic size/scale scenarios from run 46731529341",
+        })
+    else:
+        verification.update({"clientServerPokemonIdentityPreserved": True, "preGrantReconnectStaleChoiceRejected": True,
+                             "postGrantReconnectProtected": True, "cleanServerRestartProtected": True, "actualAdminPreviewReadOnly": True})
     (client_evidence_dir / "verification.json").write_text(json.dumps(verification, indent=2) + "\n")
     manifest = dict(verification, run="https://github.com/WeepingAngeIs/zEasyer-Cobblemon-Starter-/actions/runs/" + os.environ["GITHUB_RUN_ID"],
-                    namedEvidenceArtifact="easier-starter-roster-reconnect-evidence-" + os.environ["GITHUB_SHA"],
+                    namedEvidenceArtifact=("easier-starter-first-pick-scale-evidence-" if FOCUSED_SCALE3 else "easier-starter-roster-reconnect-evidence-") + os.environ["GITHUB_SHA"],
                     separateVisualDemo=False, syntheticRoster=False, originalCaptures=captures, phases=reports,
                     privacy="Original screenshots and structured results only; private handoff tokens, player/world saves, identity fingerprints and raw logs excluded")
     (client_evidence_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    scenario_description = (
+        "One fresh actual Minecraft client uses the unchanged packaged beta.2 at GUI scale 3, 1280x720. "
+        "It manually reaches the exact Galar/Hisuian Zorua source entry through region-tab and roulette screen inputs, "
+        "opens final confirmation, cancels it with Escape without granting or changing the server inspection, "
+        "then reopens and clicks the visible final confirmation once. Actual client/server Pokemon identity and the committed receipt must agree. "
+        "This run does not repeat Random, reconnect/restart, admin preview, or the synthetic layout matrix. "
+        "The actual addon creates its unchanged full source roster; no replacement roster is supplied.\n\n"
+        if FOCUSED_SCALE3 else
+        "Four fresh actual Minecraft client connections use the same disposable player identity. "
+        "The dedicated server remains running between connections 1–3, then shuts down cleanly and restarts for connection 4. "
+        "The actual addon creates its bundled default config; the synthetic 15/16/20 fixture is not used.\n\n"
+        "The reports establish no grant/reservation before confirmation, stale unconfirmed-token rejection after reconnect, "
+        "one exact visible Random candidate grant, duplicate/Random/open rejection after reconnect, real operator preview after an existing pick, "
+        "and the same party Pokemon/committed receipt after clean restart.\n\n"
+    )
     (client_evidence_dir / "README.txt").write_text(
-        "EASIER STARTER — EXACT SUPPLIED ROSTER / REAL RECONNECT EVIDENCE\n\n"
+        ("EASIER STARTER — FIRST PICK / GUI SCALE 3 EVIDENCE\n\n" if FOCUSED_SCALE3 else "EASIER STARTER — EXACT SUPPLIED ROSTER / REAL RECONNECT EVIDENCE\n\n")
         + "Run: " + manifest["run"] + "\nVerification commit: " + os.environ["GITHUB_SHA"]
         + "\nUnchanged candidate commit: " + CANDIDATE_COMMIT + "\nOriginal candidate build run: " + BASELINE_RUN
         + "\nJAR: " + artifact.name + "\nSHA-256: " + artifact_hash
         + "\nSource config SHA-256: " + EXPECTED_SOURCE
-        + "\n\nFour fresh actual Minecraft client connections use the same disposable player identity. "
-          "The dedicated server remains running between connections 1–3, then shuts down cleanly and restarts for connection 4. "
-          "The actual addon creates its bundled default config; the synthetic 15/16/20 fixture is not used.\n\n"
-          "The reports establish no grant/reservation before confirmation, stale unconfirmed-token rejection after reconnect, "
-          "one exact visible Random candidate grant, duplicate/Random/open rejection after reconnect, real operator preview after an existing pick, "
-          "and the same party Pokemon/committed receipt after clean restart.\n\n"
+        + "\n\n" + scenario_description
         + "Reused green evidence, not rerun: " + verification["reusedGreenRun"] + "\n"
         + verification["reusedWithoutRerun"] + ". Headless checks have no screenshots.\n\n"
         + "Limits: " + "; ".join(verification["limits"]) + ".\n\n"
         + "\n".join(capture["file"] + " — " + capture["scenario"] for capture in captures) + "\n")
-    artifact_audit["fourRealClientConnectionsVerifiedExactJar"] = True
-    artifact_audit["twoServerProcessesVerifiedExactJar"] = True
-    print("Exact source roster and all real reconnect/restart checks passed.", flush=True)
+    artifact_audit["verifiedRealClientConnections"] = len(reports)
+    artifact_audit["verifiedServerProcesses"] = server_processes
+    print("Focused GUI scale 3 first-pick confirmation passed." if FOCUSED_SCALE3 else "Exact source roster and all real reconnect/restart checks passed.", flush=True)
 finally:
     if client is not None and client.poll() is None:
         os.killpg(client.pid, signal.SIGTERM)

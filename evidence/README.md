@@ -2,6 +2,14 @@
 
 This document describes the preserved inputs and the hosted checks implemented in this branch. The exact run's JSON/XML reports, source commit and artifact fingerprint establish what passed. A check listed below is implemented coverage, not evidence that it completed successfully in every run. Use the successful run and fingerprint delivered with the test JAR.
 
+## One uncovered first-pick edge at GUI scale 3
+
+The `[first-pick-scale]` workflow scope reuses the **unchanged beta.2 JAR** and compiles only excluded CI helpers. The source/roster/restart pass from [run 46833123125](https://github.com/WeepingAngeIs/zEasyer-Cobblemon-Starter-/actions/runs/46833123125) remains the evidence for that completed sequence. The new scope skips both other jobs, including the full synthetic matrix and headless suites.
+
+The gap is **final confirmation at GUI scale 3**, previously covered only for browsing. One fresh disposable eligible player opens the normal `/easierstarter` entry point at 1280×720, reaches the preserved `galar-zorua-hisuian` entry using region-tab and roulette screen input, opens confirmation, cancels with Escape, and reopens it to click the visible final confirmation once. The client must retain the exact inspection/entry during cancellation, grant nothing before confirmation, and receive the same level-10 Hisuian Zorua identity that supplied the preview. The server must independently observe one Pokémon and a matching committed receipt.
+
+`easier-starter-first-pick-scale-evidence-<verification-commit>` holds the original named-choice, confirmation, after-Escape and after-grant captures, screen click coordinates, source/artifact fingerprints, and actual client/server results. These are original rendered client frames; headless or simulated evidence is not relabeled. No reconnect, Random, administrator-preview or broad layout sequence runs in this scope. Captures wait for ordinary join toasts; no image content is modified. As with the other hosted checks, use the completed run's result for the actual outcome rather than treating this definition as a pass.
+
 ## Focused exact-roster and real reconnect continuation
 
 The `[roster-reconnect]` workflow scope reuses the successful beta.2 artifact from run [46731529341](https://github.com/WeepingAngeIs/zEasyer-Cobblemon-Starter-/actions/runs/46731529341), candidate commit `e884239df15756fa7f244754247d358b8fe41634`, SHA-256 `56cec0d118d14cbbcac2d04969c6027b5e27024a2a56729660d659569d9e741c` (107,858 bytes). It does not rebuild that JAR or repeat the completed 76 unit tests, 547 server assertions, or 13 synthetic layout cases. A source gate requires production code/resources and dependency pins to remain unchanged; only CI helpers are compiled on the standard free hosted runner. Other workflow scopes retain the original verification job.
