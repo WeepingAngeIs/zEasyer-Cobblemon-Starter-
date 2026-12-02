@@ -3,7 +3,7 @@ loaderVersion="[4,)"
 license="All Rights Reserved"
 [[mods]]
 modId="easierstarter"
-version="0.1.0-beta.2"
+version="0.1.0-beta.3"
 displayName="Easier Cobblemon Starter"
 authors="anya6666"
 description='''Unyielding's preserved starter preset, a draggable sprite roulette, validated reloads, and server-authoritative preview and confirmation.'''

@@ -2,6 +2,16 @@
 
 This document describes the preserved inputs and the hosted checks implemented in this branch. The exact run's JSON/XML reports, source commit and artifact fingerprint establish what passed. A check listed below is implemented coverage, not evidence that it completed successfully in every run. Use the successful run and fingerprint delivered with the test JAR.
 
+## Confirmation warning clearance (beta.3)
+
+Original [run 46848517309](https://github.com/WeepingAngeIs/zEasyer-Cobblemon-Starter-/actions/runs/46848517309) passed the scale-3 first-pick path but its untouched screenshot exposed Cobblemon's persistent starter reminder overlapping part of the confirmation warning. The beta.3 change reserves the native reminder's complete right-hand column, uses the same card geometry for drawing and button placement, wraps the complete warning, and stacks the buttons when needed. It leaves Cobblemon's reminder, roster, eligibility, inspection and grant behavior unchanged.
+
+The `[confirmation-clearance]` workflow builds the new candidate only on standard free `ubuntu-24.04`. It compares every packaged entry against the exact successful beta.2 JAR: only `PickerScreen.class` and the version strings in the manifest/mod metadata may differ. All grant/network classes and bundled roster bytes must match. The approved 1.21.1 / NeoForge 21.1.249 / Java 21 / Cobblemon 1.8.4+1.21.1 pins remain fixed.
+
+One actual packaged client/server session at GUI scale 3, 1280×720 reaches the original level-10 Hisuian Zorua entry. The probe observes the actual native reminder still attached, rendered and showing; checks the complete warning and both button labels/rectangles outside its whole column; clicks **Back** through the screen; verifies no grant or inspection change; reopens and waits for the warning to render; then clicks **Confirm choice** once. The server's committed receipt and actual party identity must match the inspected candidate. Original named-choice, confirmation, after-Back and after-grant PNGs, click coordinates and source/JAR comparisons are kept in the single `easier-starter-confirmation-clearance-evidence-<commit>` artifact. Only a successful job uploads the tested candidate. Implemented assertions are not claimed as passing until that run completes.
+
+The original beta.2 headless, synthetic-layout, Random, exact-roster/reconnect/restart and Escape passes are retained at their original runs and are not rerun by this scope. They remain prior-candidate evidence, not newly executed beta.3 suites. The old reuse-only scopes require their original production source and should be dispatched on their corresponding historical commits. Headless checks have no screenshots. The new capture is the tested real client, not a separate visual demo. No player/world saves, private identifiers, raw logs, secrets or third-party assets are exported.
+
 ## One uncovered first-pick edge at GUI scale 3
 
 The `[first-pick-scale]` workflow scope reuses the **unchanged beta.2 JAR** and compiles only excluded CI helpers. The source/roster/restart pass from [run 46833123125](https://github.com/WeepingAngeIs/zEasyer-Cobblemon-Starter-/actions/runs/46833123125) remains the evidence for that completed sequence. The new scope skips both other jobs, including the full synthetic matrix and headless suites.

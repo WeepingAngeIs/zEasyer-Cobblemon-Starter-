@@ -1,6 +1,7 @@
 package dev.anya.easierstarter.ci;
 
 import com.cobblemon.mod.common.client.CobblemonClient;
+import com.cobblemon.mod.common.client.gui.toast.CobblemonToast;
 import com.cobblemon.mod.common.pokemon.Pokemon;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -27,6 +28,8 @@ import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.toasts.Toast;
+import net.minecraft.util.FormattedCharSequence;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.common.NeoForge;
@@ -43,6 +46,7 @@ public final class UnyieldingReconnectClient {
     private static final JsonArray MESSAGES = new JsonArray();
     private static final JsonArray CLICK_HITS = new JsonArray();
     private static final String SCALE3 = "scale3-confirm";
+    private static final boolean CLEARANCE = "1".equals(System.getenv("EASIER_STARTER_CONFIRMATION_CLEARANCE"));
     private static String phase;
     private static Path output;
     private static Path privateState;
@@ -74,7 +78,9 @@ public final class UnyieldingReconnectClient {
         privateState = Path.of(System.getenv("EASIER_STARTER_RECONNECT_PRIVATE"));
         startedNanos = System.nanoTime();
         RESULT.addProperty("phase", phase);
-        RESULT.addProperty("scope", phase.equals(SCALE3)
+        RESULT.addProperty("scope", CLEARANCE
+                ? "Exact new packaged candidate; actual rendered GUI scale 3 client, visible Cobblemon reminder, full confirmation warning, real Back and Confirm choice screen clicks"
+                : phase.equals(SCALE3)
                 ? "One actual rendered client over real loopback TCP; manual first pick and Escape-canceled final confirmation at GUI scale 3 using unchanged packaged beta.2"
                 : "Actual rendered client, fresh process per connection, real loopback TCP; exact supplied Unyielding roster in the unchanged packaged beta.2 JAR");
         RESULT.addProperty("syntheticRoster", false);
@@ -254,35 +260,49 @@ public final class UnyieldingReconnectClient {
                 case CONFIRM_PANEL -> {
                     if (!settled()) return;
                     capture(phase.equals(SCALE3) ? "scale3-confirmation.png" : "source-confirmation.png",
-                            phase.equals(SCALE3) ? "Visible final confirmation and hitboxes at GUI scale 3 before Escape cancellation"
+                            CLEARANCE ? "Unobstructed complete warning and both real buttons beside the visible Cobblemon starter reminder, GUI scale 3 at 1280x720"
+                                    : phase.equals(SCALE3) ? "Visible final confirmation and hitboxes at GUI scale 3 before Escape cancellation"
                                     : "Explicit confirmation of the source-roster Random result after a real reconnect", Stage.CONFIRM_CANCEL, true);
                 }
                 case CONFIRM_CANCEL -> {
                     if (phase.equals(SCALE3)) {
                         PickerScreen screen = picker();
-                        require(screen.keyPressed(GLFW.GLFW_KEY_ESCAPE, 0, 0), "Escape was not handled by final confirmation");
+                        if (CLEARANCE) clickButton(screen, "Back");
+                        else require(screen.keyPressed(GLFW.GLFW_KEY_ESCAPE, 0, 0), "Escape was not handled by final confirmation");
                         require(Minecraft.getInstance().screen == screen && Boolean.FALSE.equals(field(screen, "confirming")),
-                                "Escape closed the picker or left confirmation active");
+                                "Cancel closed the picker or left confirmation active");
                         require(confirmedView.id().equals(screen.selectedEntryIdForTest())
                                 && confirmedState.inspectionToken().equals(screen.stateForTest().inspectionToken()),
-                                "Escape changed the inspected choice or its server token");
+                                "Cancel changed the inspected choice or its server token");
                     } else clickButton(picker(), "Back");
                     noGrant("canceling confirmation");
-                    RESULT.addProperty(phase.equals(SCALE3) ? "confirmationEscapeDidNotGrant" : "confirmationBackDidNotGrant", true);
+                    RESULT.addProperty(phase.equals(SCALE3) && !CLEARANCE ? "confirmationEscapeDidNotGrant" : "confirmationBackDidNotGrant", true);
                     if (phase.equals(SCALE3)) move(Stage.SCALE3_CANCEL_SETTLE);
                     else move(Stage.CONFIRM_COMMIT);
                 }
                 case SCALE3_CANCEL_SETTLE -> {
                     if (!settled() || !ready(picker())) return;
-                    noGrant("waiting after Escape canceled the final confirmation");
-                    RESULT.addProperty("escapeRetainedExactInspectionAndEntry", true);
-                    capture("scale3-after-escape.png", "Escape returned to the same inspected first-pick candidate without granting or closing the picker", Stage.CONFIRM_COMMIT, true);
+                    noGrant("waiting after canceling the final confirmation");
+                    RESULT.addProperty(CLEARANCE ? "backRetainedExactInspectionAndEntry" : "escapeRetainedExactInspectionAndEntry", true);
+                    capture(CLEARANCE ? "scale3-after-back.png" : "scale3-after-escape.png",
+                            CLEARANCE ? "The actual Back button returned to the same inspected candidate without granting or closing the picker"
+                                    : "Escape returned to the same inspected first-pick candidate without granting or closing the picker", Stage.CONFIRM_COMMIT, true);
                 }
                 case CONFIRM_COMMIT -> {
                     if (!settled() || !ready(picker())) return;
                     require(confirmedView.id().equals(picker().selectedEntryIdForTest()), "Confirmation changed the displayed candidate");
                     confirmedState = picker().stateForTest();
                     clickButton(picker(), "Confirm");
+                    if (CLEARANCE) move(Stage.CONFIRM_REOPEN_WAIT);
+                    else {
+                        clickButton(picker(), "Confirm choice");
+                        move(Stage.GRANT_WAIT);
+                    }
+                }
+                case CONFIRM_REOPEN_WAIT -> {
+                    if (!settled()) return;
+                    verifyConfirmationClearance(picker());
+                    noGrant("waiting for the reopened final warning to render");
                     clickButton(picker(), "Confirm choice");
                     move(Stage.GRANT_WAIT);
                 }
@@ -493,14 +513,78 @@ public final class UnyieldingReconnectClient {
         return (PickerScreen) Minecraft.getInstance().screen;
     }
     private static Object field(PickerScreen screen, String name) throws Exception {
-        Field field = PickerScreen.class.getDeclaredField(name);
-        field.setAccessible(true);
-        return field.get(screen);
+        return objectField(screen, name);
     }
-    private static void clickButton(PickerScreen screen, String text) {
-        Button button = screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
+    private static Object objectField(Object owner, String name) throws Exception {
+        Field field = owner.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(owner);
+    }
+
+    /** Observe the actual rendered strings, widget rectangles and unmodified native reminder. */
+    private static void verifyConfirmationClearance(PickerScreen screen) throws Exception {
+        Minecraft minecraft = Minecraft.getInstance();
+        require(Boolean.TRUE.equals(field(screen, "confirming")), "Confirmation is not open");
+        require((int) field(screen, "renderedConfirmationFrames") > 0, "Confirmation was never rendered");
+        CobblemonToast toast = CobblemonClient.INSTANCE.getOverlay().getStarterToast();
+        require(minecraft.getToasts().getToast(CobblemonToast.class, Toast.NO_TOKEN) == toast,
+                "The native starter reminder is not attached to the actual toast component");
+        require(objectField(toast, "nextVisibility") == Toast.Visibility.SHOW
+                        && (long) objectField(toast, "lastTime") > 0,
+                "The native starter reminder was hidden or never rendered");
+        int width = minecraft.getWindow().getGuiScaledWidth();
+        int height = minecraft.getWindow().getGuiScaledHeight();
+        PickerLayout.Rect toastColumn = new PickerLayout.Rect(width - toast.width(), 0, toast.width(), height);
+        PickerLayout.Rect panel = (PickerLayout.Rect) field(screen, "confirmationPanel");
+        require(panel.x() >= 0 && panel.y() >= 0 && panel.right() <= width && panel.bottom() <= height
+                        && panel.intersection(toastColumn).isEmpty(), "Confirmation intersects the reminder column or screen edge");
+        @SuppressWarnings("unchecked")
+        List<FormattedCharSequence> lines = (List<FormattedCharSequence>) field(screen, "confirmationWarningLines");
+        JsonArray warningLines = new JsonArray();
+        StringBuilder complete = new StringBuilder();
+        for (int i = 0; i < lines.size(); i++) {
+            StringBuilder line = new StringBuilder();
+            lines.get(i).accept((index, style, codePoint) -> { line.appendCodePoint(codePoint); return true; });
+            if (i > 0) complete.append(' ');
+            complete.append(line);
+            int textWidth = minecraft.font.width(lines.get(i));
+            PickerLayout.Rect bounds = new PickerLayout.Rect((int) panel.x() + (int) panel.width() / 2 - textWidth / 2,
+                    panel.y() + 46 + i * minecraft.font.lineHeight, textWidth, minecraft.font.lineHeight);
+            require(bounds.x() >= panel.x() + 8 && bounds.right() <= panel.right() - 8
+                            && bounds.bottom() <= panel.bottom() && bounds.intersection(toastColumn).isEmpty(),
+                    "A warning line is clipped or covered by the reminder");
+            JsonObject item = new JsonObject();
+            item.addProperty("text", line.toString());
+            item.add("bounds", GSON.toJsonTree(bounds));
+            warningLines.add(item);
+        }
+        require("This choice can only be made once.".contentEquals(complete), "The warning was truncated or changed");
+        for (String name : List.of("Confirm choice", "Back")) {
+            Button button = findButton(screen, name);
+            PickerLayout.Rect bounds = new PickerLayout.Rect(button.getX(), button.getY(), button.getWidth(), button.getHeight());
+            require(bounds.x() >= panel.x() && bounds.y() >= panel.y() && bounds.right() <= panel.right()
+                            && bounds.bottom() <= panel.bottom() && bounds.intersection(toastColumn).isEmpty(),
+                    "A confirmation button is clipped or covered by the reminder");
+            require(minecraft.font.width(name) + 12 <= button.getWidth(), "A confirmation button label is clipped");
+        }
+        JsonObject evidence = new JsonObject();
+        evidence.addProperty("nativeReminderVisibleAndUnmodified", true);
+        evidence.addProperty("nativeReminderTitle", toast.getTitle().getString());
+        evidence.add("reservedToastColumn", GSON.toJsonTree(toastColumn));
+        evidence.add("panel", GSON.toJsonTree(panel));
+        evidence.add("warningLines", warningLines);
+        evidence.addProperty("completeWarningUnobstructed", true);
+        evidence.addProperty("bothButtonLabelsAndHitboxesUnobstructed", true);
+        RESULT.add("confirmationClearance", evidence);
+    }
+
+    private static Button findButton(PickerScreen screen, String text) {
+        return screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
                 .filter(candidate -> candidate.visible && candidate.active && text.equals(candidate.getMessage().getString()))
                 .findFirst().orElseThrow(() -> new IllegalStateException("Active button missing: " + text));
+    }
+    private static void clickButton(PickerScreen screen, String text) {
+        Button button = findButton(screen, text);
         double x = button.getX() + button.getWidth() / 2.0, y = button.getY() + button.getHeight() / 2.0;
         if (phase.equals(SCALE3)) {
             var window = Minecraft.getInstance().getWindow();
@@ -515,6 +599,11 @@ public final class UnyieldingReconnectClient {
             hit.addProperty("physicalY", y * window.getGuiScale());
             hit.addProperty("guiScale", window.getGuiScale());
             hit.addProperty("fullyInsideWindow", true);
+            if (CLEARANCE && (text.equals("Back") || text.equals("Confirm choice"))) {
+                int toastLeft = window.getGuiScaledWidth() - CobblemonClient.INSTANCE.getOverlay().getStarterToast().width();
+                require(button.getX() + button.getWidth() <= toastLeft - 8, "Clicked confirmation button overlaps the toast column");
+                hit.addProperty("outsideNativeReminderColumn", true);
+            }
             CLICK_HITS.add(hit);
         }
         require(screen.mouseClicked(x, y, 0), "Button click not handled: " + text);
@@ -538,6 +627,8 @@ public final class UnyieldingReconnectClient {
         Minecraft minecraft = Minecraft.getInstance();
         try {
             require(!capturePicker || minecraft.screen instanceof PickerScreen, "Picker disappeared before original capture");
+            if (CLEARANCE && minecraft.screen instanceof PickerScreen screen && Boolean.TRUE.equals(field(screen, "confirming")))
+                verifyConfirmationClearance(screen);
             Files.createDirectories(output);
             Path path = output.resolve(captureName);
             try (NativeImage image = Screenshot.takeScreenshot(minecraft.getMainRenderTarget())) { image.writeToFile(path); }
@@ -559,6 +650,8 @@ public final class UnyieldingReconnectClient {
                 capture.addProperty("selectedEntryId", screen.selectedEntryIdForTest());
                 capture.add("shownDescriptor", GSON.toJsonTree(screen.stateForTest().entries().get(screen.selectedEntryIdForTest())));
                 capture.addProperty("spriteCacheSize", screen.spriteCacheSizeForTest());
+                if (CLEARANCE && Boolean.TRUE.equals(field(screen, "confirming")))
+                    capture.add("confirmationClearance", RESULT.getAsJsonObject("confirmationClearance").deepCopy());
             }
             CAPTURES.add(capture);
             move(afterCapture);
@@ -587,7 +680,7 @@ public final class UnyieldingReconnectClient {
     private enum Stage {
         WAIT_JOIN, SETUP_WAIT, STALE_WAIT, OPEN_WAIT, SELECT_ALOLA, ALOLA_WAIT, SELECT_GALAR, GALAR_WAIT,
         SELECT_PALDEA, PALDEA_WAIT, RANDOM_START, RANDOM_WAIT, SAVE_UNCONFIRMED, CONFIRM_OPEN, CONFIRM_PANEL,
-        CONFIRM_CANCEL, SCALE3_NAMED_WAIT, SCALE3_CANCEL_SETTLE, CONFIRM_COMMIT, GRANT_WAIT, POST_REPLAY_START, POST_REPLAY_WAIT, ADMIN_OPEN,
+        CONFIRM_CANCEL, SCALE3_NAMED_WAIT, SCALE3_CANCEL_SETTLE, CONFIRM_COMMIT, CONFIRM_REOPEN_WAIT, GRANT_WAIT, POST_REPLAY_START, POST_REPLAY_WAIT, ADMIN_OPEN,
         ADMIN_WAIT, ADMIN_FORM_WAIT, ADMIN_FORGE, ADMIN_FORGE_WAIT, FINISH_WAIT, CAPTURE_WAIT
     }
 }

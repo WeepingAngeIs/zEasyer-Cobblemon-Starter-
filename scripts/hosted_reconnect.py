@@ -20,13 +20,17 @@ if os.environ.get("GITHUB_ACTIONS") != "true":
 if os.environ.get("EASIER_STARTER_FIRST_PICK_SCALE") not in (None, "3"):
     raise SystemExit("Only the approved focused GUI scale 3 case is supported.")
 FOCUSED_SCALE3 = os.environ.get("EASIER_STARTER_FIRST_PICK_SCALE") == "3"
+CLEARANCE = os.environ.get("EASIER_STARTER_CONFIRMATION_CLEARANCE") == "1"
+if CLEARANCE and not FOCUSED_SCALE3:
+    raise SystemExit("Confirmation clearance must use the approved GUI scale 3 fixture.")
 
 root = pathlib.Path.cwd().resolve()
 server_dir = root / "runs/server"
 client_dir = root / "runs/client"
 server_dir.mkdir(parents=True, exist_ok=True)
 client_dir.mkdir(parents=True, exist_ok=True)
-client_evidence_dir = root / ("build/first-pick-scale-evidence" if FOCUSED_SCALE3 else "build/unyielding-reconnect-evidence")
+client_evidence_dir = root / ("build/confirmation-clearance-evidence" if CLEARANCE else
+                              "build/first-pick-scale-evidence" if FOCUSED_SCALE3 else "build/unyielding-reconnect-evidence")
 client_evidence_dir.mkdir(parents=True, exist_ok=True)
 
 
@@ -181,14 +185,25 @@ artifact_audit = {"artifact": str(artifact), "bytes": artifact.stat().st_size, "
                   "ciClassHashes": probe_entries, "serverLaunch": server_input, "clientLaunch": client_input}
 audit_path = client_evidence_dir / "packaged-artifact-inputs.json"
 audit_path.write_text(json.dumps(artifact_audit, indent=2) + "\n")
-print(f"Testing unchanged packaged addon: {artifact.name} SHA-256 {artifact_hash}", flush=True)
+print(f"Testing exact packaged addon: {artifact.name} SHA-256 {artifact_hash}", flush=True)
 
-CANDIDATE_COMMIT = "e884239df15756fa7f244754247d358b8fe41634"
+CANDIDATE_COMMIT = os.environ["GITHUB_SHA"] if CLEARANCE else "e884239df15756fa7f244754247d358b8fe41634"
 BASELINE_RUN = "46731529341"
-EXPECTED_JAR = "56cec0d118d14cbbcac2d04969c6027b5e27024a2a56729660d659569d9e741c"
+CANDIDATE_BUILD_RUN = os.environ["GITHUB_RUN_ID"] if CLEARANCE else BASELINE_RUN
+candidate_comparison = json.loads((root / "build/confirmation-clearance-input.json").read_text()) if CLEARANCE else None
+EXPECTED_JAR = candidate_comparison["sha256"] if CLEARANCE else "56cec0d118d14cbbcac2d04969c6027b5e27024a2a56729660d659569d9e741c"
 EXPECTED_SOURCE = "591835a82ae1bfdc72ef8e07292eae6ea82cd9cd2c2f5971bc41263907d24e6d"
-require(artifact_hash == EXPECTED_JAR and artifact.stat().st_size == 107858,
-        "Focused verification must use the exact previously green beta.2 artifact")
+if CLEARANCE:
+    require(candidate_comparison["commit"] == CANDIDATE_COMMIT
+            and candidate_comparison["run_id"] == CANDIDATE_BUILD_RUN
+            and candidate_comparison["file"] == artifact.name
+            and candidate_comparison["bytes"] == artifact.stat().st_size
+            and candidate_comparison["serverGrantNetworkAndRosterBytesUnchanged"] is True,
+            "New candidate comparison does not match this exact hosted build")
+    (client_evidence_dir / "candidate-comparison.json").write_text(json.dumps(candidate_comparison, indent=2) + "\n")
+else:
+    require(artifact.stat().st_size == 107858, "Previously green beta.2 artifact size changed")
+require(artifact_hash == EXPECTED_JAR, "Focused verification must use the exact fingerprinted candidate")
 source_path = root / "evidence/source/starters.json"
 require(sha256(source_path) == EXPECTED_SOURCE, "Approved source config bytes changed")
 original = json.loads(source_path.read_text())
@@ -356,21 +371,28 @@ try:
                         "Pre-grant reconnect or source-roster confirmation coverage missing")
             elif phase == "scale3-confirm":
                 require(client_report["effectiveGuiScale"] == 3
-                        and client_report["confirmationEscapeDidNotGrant"] is True
-                        and client_report["escapeRetainedExactInspectionAndEntry"] is True
+                        and client_report["confirmationBackDidNotGrant" if CLEARANCE else "confirmationEscapeDidNotGrant"] is True
+                        and client_report["backRetainedExactInspectionAndEntry" if CLEARANCE else "escapeRetainedExactInspectionAndEntry"] is True
                         and client_report["namedCandidateGrantedExactlyOnce"] is True
                         and client_report["confirmedCandidateIdentityAndAppearanceMatched"] is True
                         and client_report["grantAcknowledgments"] == 1
                         and client_report["errorAcknowledgments"] == 0,
-                        "Focused GUI scale 3 Escape/confirmation edge did not complete")
+                        "Focused GUI scale 3 cancel/confirmation edge did not complete")
                 require(server_report["entryId"] == "galar-zorua-hisuian"
                         and server_report["species"] == "cobblemon:zorua" and server_report["form"] == "Hisui"
                         and server_report["level"] == 10 and server_report["receiptState"] == "COMMITTED",
                         "Focused named regional-form grant differs from the exact source entry")
                 hits = client_report["actualScreenClickHits"]
-                require([hit["button"] for hit in hits] == ["Confirm", "Confirm", "Confirm choice"]
+                require([hit["button"] for hit in hits] == (["Confirm", "Back", "Confirm", "Confirm choice"] if CLEARANCE else ["Confirm", "Confirm", "Confirm choice"])
                         and all(hit["guiScale"] == 3 and hit["fullyInsideWindow"] is True for hit in hits),
                         "Final confirmation was not clicked once through visible scale 3 screen hitboxes")
+                if CLEARANCE:
+                    clearance = client_report["confirmationClearance"]
+                    require(clearance["nativeReminderVisibleAndUnmodified"] is True
+                            and clearance["completeWarningUnobstructed"] is True
+                            and clearance["bothButtonLabelsAndHitboxesUnobstructed"] is True
+                            and all(hit["outsideNativeReminderColumn"] is True for hit in hits if hit["button"] in ("Back", "Confirm choice")),
+                            "Visible native reminder / full warning / both actual button checks did not complete")
                 require(not any(message["status"] == "random_offer" for message in client_report["messages"]),
                         "Focused named choice unexpectedly used Random")
             else:
@@ -400,7 +422,7 @@ try:
     require([item["connectionOrdinal"] for item in reports] == ([1] if FOCUSED_SCALE3 else [1, 2, 3, 1]), "Real server login sequence changed")
     verification = {
         "passed": True, "file": artifact.name, "sha256": artifact_hash, "bytes": artifact.stat().st_size,
-        "candidateCommit": CANDIDATE_COMMIT, "candidateBuildRun": BASELINE_RUN,
+        "candidateCommit": CANDIDATE_COMMIT, "candidateBuildRun": CANDIDATE_BUILD_RUN,
         "verificationCommit": os.environ["GITHUB_SHA"], "verificationRun": os.environ["GITHUB_RUN_ID"],
         "minecraft": "1.21.1", "neoforge": "21.1.249", "java": "21", "cobblemon": "1.8.4+1.21.1",
         "sourceConfigSha256": EXPECTED_SOURCE, "sourceRosterGroups": 16, "sourceRosterEntries": 153,
@@ -415,24 +437,42 @@ try:
     }
     if FOCUSED_SCALE3:
         verification.update({
-            "scope": "One previously uncovered first-pick edge: GUI scale 3 manual regional-form confirmation, canceled with Escape then reopened and committed",
+            "scope": ("New confirmation layout at GUI scale 3: native reminder remains visible, complete warning is clear, actual Back and Confirm choice clicks"
+                      if CLEARANCE else "One previously uncovered first-pick edge: GUI scale 3 manual regional-form confirmation, canceled with Escape then reopened and committed"),
             "guiScale": 3, "physicalWidth": 1280, "physicalHeight": 720,
             "confirmedEntryId": "galar-zorua-hisuian", "species": "cobblemon:zorua", "form": "Hisui", "level": 10,
-            "escapeDidNotGrantOrChangeInspection": True, "namedCandidateGrantedExactlyOnce": True,
+            ("backDidNotGrantOrChangeInspection" if CLEARANCE else "escapeDidNotGrantOrChangeInspection"): True, "namedCandidateGrantedExactlyOnce": True,
             "finalConfirmationHitboxesVisible": True,
             "reusedRosterRestartRun": "https://github.com/WeepingAngeIs/zEasyer-Cobblemon-Starter-/actions/runs/46833123125",
             "reusedWithoutRerun": "Exact-roster/reconnect/restart pass from run 46833123125; 76 JUnit tests, 547 server assertions and 13 synthetic size/scale scenarios from run 46731529341",
         })
+        if CLEARANCE:
+            verification.update({
+                "nativeReminderVisibleAndUnmodified": True, "completeWarningAndBothButtonsUnobstructed": True,
+                "serverGrantNetworkAndRosterBytesUnchanged": True,
+                "changedJarEntries": candidate_comparison["changedJarEntries"],
+                "reusedPriorScale3Run": "https://github.com/WeepingAngeIs/zEasyer-Cobblemon-Starter-/actions/runs/46848517309",
+                "reusedWithoutRerun": "Prior beta.2 baseline evidence: exact-roster/reconnect/restart run 46833123125; scale-3 Escape run 46848517309; headless and synthetic matrix run 46731529341. These are retained prior-candidate passes, not new beta.3 suite runs.",
+            })
     else:
         verification.update({"clientServerPokemonIdentityPreserved": True, "preGrantReconnectStaleChoiceRejected": True,
                              "postGrantReconnectProtected": True, "cleanServerRestartProtected": True, "actualAdminPreviewReadOnly": True})
     (client_evidence_dir / "verification.json").write_text(json.dumps(verification, indent=2) + "\n")
     manifest = dict(verification, run="https://github.com/WeepingAngeIs/zEasyer-Cobblemon-Starter-/actions/runs/" + os.environ["GITHUB_RUN_ID"],
-                    namedEvidenceArtifact=("easier-starter-first-pick-scale-evidence-" if FOCUSED_SCALE3 else "easier-starter-roster-reconnect-evidence-") + os.environ["GITHUB_SHA"],
+                    namedEvidenceArtifact=("easier-starter-confirmation-clearance-evidence-" if CLEARANCE else
+                                           "easier-starter-first-pick-scale-evidence-" if FOCUSED_SCALE3 else "easier-starter-roster-reconnect-evidence-") + os.environ["GITHUB_SHA"],
                     separateVisualDemo=False, syntheticRoster=False, originalCaptures=captures, phases=reports,
                     privacy="Original screenshots and structured results only; private handoff tokens, player/world saves, identity fingerprints and raw logs excluded")
     (client_evidence_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     scenario_description = (
+        ("One fresh actual Minecraft client uses the exact new beta.3 JAR at GUI scale 3, 1280x720. "
+         "The native Cobblemon starter reminder stays attached, rendered and visible. The complete one-time warning, "
+         "button labels and actual button rectangles must stay outside its entire right-hand column. "
+         "The client clicks Back, retains the same ungranted Hisuian Zorua, reopens the rendered warning, "
+         "then clicks Confirm choice once. The actual party identity and committed receipt must match the inspection. "
+         "Binary comparison permits only PickerScreen.class and version metadata to differ from beta.2. "
+         "No prior headless, synthetic matrix, Random, reconnect/restart or admin-preview suite is rerun.\n\n")
+        if CLEARANCE else
         "One fresh actual Minecraft client uses the unchanged packaged beta.2 at GUI scale 3, 1280x720. "
         "It manually reaches the exact Galar/Hisuian Zorua source entry through region-tab and roulette screen inputs, "
         "opens final confirmation, cancels it with Escape without granting or changing the server inspection, "
@@ -448,9 +488,10 @@ try:
         "and the same party Pokemon/committed receipt after clean restart.\n\n"
     )
     (client_evidence_dir / "README.txt").write_text(
-        ("EASIER STARTER — FIRST PICK / GUI SCALE 3 EVIDENCE\n\n" if FOCUSED_SCALE3 else "EASIER STARTER — EXACT SUPPLIED ROSTER / REAL RECONNECT EVIDENCE\n\n")
+        ("EASIER STARTER — CONFIRMATION CLEARANCE / GUI SCALE 3 EVIDENCE\n\n" if CLEARANCE else
+         "EASIER STARTER — FIRST PICK / GUI SCALE 3 EVIDENCE\n\n" if FOCUSED_SCALE3 else "EASIER STARTER — EXACT SUPPLIED ROSTER / REAL RECONNECT EVIDENCE\n\n")
         + "Run: " + manifest["run"] + "\nVerification commit: " + os.environ["GITHUB_SHA"]
-        + "\nUnchanged candidate commit: " + CANDIDATE_COMMIT + "\nOriginal candidate build run: " + BASELINE_RUN
+        + "\nCandidate commit: " + CANDIDATE_COMMIT + "\nCandidate build run: " + CANDIDATE_BUILD_RUN
         + "\nJAR: " + artifact.name + "\nSHA-256: " + artifact_hash
         + "\nSource config SHA-256: " + EXPECTED_SOURCE
         + "\n\n" + scenario_description
@@ -460,7 +501,8 @@ try:
         + "\n".join(capture["file"] + " — " + capture["scenario"] for capture in captures) + "\n")
     artifact_audit["verifiedRealClientConnections"] = len(reports)
     artifact_audit["verifiedServerProcesses"] = server_processes
-    print("Focused GUI scale 3 first-pick confirmation passed." if FOCUSED_SCALE3 else "Exact source roster and all real reconnect/restart checks passed.", flush=True)
+    print("Focused GUI scale 3 confirmation clearance and actual button clicks passed." if CLEARANCE else
+          "Focused GUI scale 3 first-pick confirmation passed." if FOCUSED_SCALE3 else "Exact source roster and all real reconnect/restart checks passed.", flush=True)
 finally:
     if client is not None and client.poll() is None:
         os.killpg(client.pid, signal.SIGTERM)
@@ -486,5 +528,5 @@ finally:
             tails.append(log.name + "\n" + tail.replace(str(root), "$WORKSPACE"))
         (client_evidence_dir / "sanitized-failure-diagnostics.txt").write_text("\n\n".join(tails))
     shutil.rmtree(private_dir, ignore_errors=True)
-    require(artifact_audit["artifactBytesUnchanged"], "The previously green candidate JAR bytes changed")
+    require(artifact_audit["artifactBytesUnchanged"], "The exact candidate JAR changed during runtime verification")
 

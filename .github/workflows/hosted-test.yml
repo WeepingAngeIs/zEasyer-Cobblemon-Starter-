@@ -5,11 +5,11 @@ on:
   workflow_dispatch:
     inputs:
       scope:
-        description: 'full, roster-reconnect, or one first-pick-scale edge (same green beta.2 JAR)'
+        description: 'full suite, preserved beta.2 scopes, or the focused new confirmation layout'
         required: true
         default: 'full'
         type: choice
-        options: [full, roster-reconnect, first-pick-scale]
+        options: [full, roster-reconnect, first-pick-scale, confirmation-clearance]
 permissions:
   contents: read
   actions: read
@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   verify:
-    if: ${{ !contains(github.event.head_commit.message, '[roster-reconnect]') && !contains(github.event.head_commit.message, '[first-pick-scale]') && inputs.scope != 'roster-reconnect' && inputs.scope != 'first-pick-scale' }}
+    if: ${{ !contains(github.event.head_commit.message, '[roster-reconnect]') && !contains(github.event.head_commit.message, '[first-pick-scale]') && !contains(github.event.head_commit.message, '[confirmation-clearance]') && inputs.scope != 'roster-reconnect' && inputs.scope != 'first-pick-scale' && inputs.scope != 'confirmation-clearance' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -271,5 +271,60 @@ jobs:
         with:
           name: easier-starter-first-pick-scale-evidence-${{ github.sha }}
           path: build/first-pick-scale-evidence/
+          if-no-files-found: warn
+          retention-days: 30
+  confirmation-clearance:
+    if: ${{ contains(github.event.head_commit.message, '[confirmation-clearance]') || inputs.scope == 'confirmation-clearance' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.2.1'
+          cache-read-only: false
+      - name: Fetch the prior candidate only for binary comparison
+        uses: actions/download-artifact@v4
+        with:
+          name: easier-starter-tested-e884239df15756fa7f244754247d358b8fe41634
+          run-id: 46731529341
+          github-token: ${{ github.token }}
+          path: build/baseline-input
+      - name: Build the new exact JAR and prepare the approved fixture
+        run: gradle --no-daemon -PclientProbe jar createClientLaunchScript createServerLaunchScript
+      - name: Require identical roster, grant code and dependency pins
+        run: python3 scripts/verify_confirmation_candidate.py
+      - name: Install the existing virtual display dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb libgl1-mesa-dri libxcursor1 libxrandr2 libxi6 libxinerama1 libasound2t64
+      - name: Verify visible reminder, full warning, Back and Confirm choice in the real client
+        env:
+          EASIER_STARTER_FIRST_PICK_SCALE: '3'
+          EASIER_STARTER_CONFIRMATION_CLEARANCE: '1'
+        run: python3 scripts/hosted_reconnect.py
+      - name: Upload the exact tested new candidate
+        uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: easier-starter-confirmation-clearance-tested-${{ github.sha }}
+          path: |
+            build/libs/*.jar
+            build/confirmation-clearance-evidence/verification.json
+            build/confirmation-clearance-evidence/candidate-comparison.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload one original confirmation evidence artifact
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: easier-starter-confirmation-clearance-evidence-${{ github.sha }}
+          path: build/confirmation-clearance-evidence/
           if-no-files-found: warn
           retention-days: 30

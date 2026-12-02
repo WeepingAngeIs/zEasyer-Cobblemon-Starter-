@@ -1,6 +1,7 @@
 package dev.anya.easierstarter.client;
 
 import com.cobblemon.mod.common.api.pokemon.PokemonSpecies;
+import com.cobblemon.mod.common.client.CobblemonClient;
 import com.cobblemon.mod.common.client.gui.summary.widgets.ModelWidget;
 import com.cobblemon.mod.common.pokemon.RenderablePokemon;
 import com.mojang.blaze3d.platform.Lighting;
@@ -21,6 +22,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
 import org.lwjgl.glfw.GLFW;
 import org.slf4j.Logger;
@@ -69,6 +71,10 @@ public final class PickerScreen extends Screen {
     private Button closeButton;
     private Button confirmYesButton;
     private Button confirmBackButton;
+    private PickerLayout.Rect confirmationPanel;
+    private List<FormattedCharSequence> confirmationWarningLines = List.of();
+    private int renderedConfirmationFrames;
+    private static final String CONFIRMATION_WARNING = "This choice can only be made once.";
 
     public PickerScreen(PickerState state) {
         super(Component.literal(state.preview() ? "Starter preview" : "Choose your starter"));
@@ -112,14 +118,27 @@ public final class PickerScreen extends Screen {
                 .bounds(controlsX + chooseWidth + 6, footerY, randomWidth, 20).build());
         closeButton = addRenderableWidget(Button.builder(Component.literal("Close"), button -> onClose())
                 .bounds(controlsX + available - closeWidth, footerY, closeWidth, 20).build());
-        int modalWidth = Math.max(80, Math.min(300, width - 24));
-        int modalLeft = (width - modalWidth) / 2;
-        int modalButtonWidth = Math.max(24, (modalWidth - 24) / 2);
-        int modalButtonY = height / 2 + 24;
+        // Cobblemon's persistent starter reminder is drawn after this screen.
+        // Reserve its entire right-hand column so toast stacking/animation cannot
+        // cover the warning or either click target. Reading its width changes no
+        // toast visibility, starter flags, inspection state or grant behavior.
+        int clearRight = Math.max(1, width - CobblemonClient.INSTANCE.getOverlay().getStarterToast().width() - 8);
+        int modalWidth = Math.max(1, Math.min(300, clearRight - 12));
+        int modalLeft = Math.max(0, Math.min((width - modalWidth) / 2, clearRight - modalWidth));
+        confirmationWarningLines = font.split(Component.literal(CONFIRMATION_WARNING), Math.max(1, modalWidth - 16));
+        int modalButtonWidth = Math.max(1, (modalWidth - 24) / 2);
+        boolean stackConfirmationButtons = modalButtonWidth < font.width("Confirm choice") + 12;
+        if (stackConfirmationButtons) modalButtonWidth = Math.max(1, modalWidth - 16);
+        int buttonOffset = 46 + confirmationWarningLines.size() * font.lineHeight + 13;
+        int modalHeight = buttonOffset + (stackConfirmationButtons ? 46 : 20) + 10;
+        int modalTop = Math.max(8, Math.min(height / 2 - 44, height - modalHeight - 8));
+        confirmationPanel = new PickerLayout.Rect(modalLeft, modalTop, modalWidth, modalHeight);
+        int modalButtonY = modalTop + buttonOffset;
         confirmYesButton = addRenderableWidget(Button.builder(Component.literal("Confirm choice"), button -> confirmChoice())
                 .bounds(modalLeft + 8, modalButtonY, modalButtonWidth, 20).build());
         confirmBackButton = addRenderableWidget(Button.builder(Component.literal("Back"), button -> cancelConfirmation())
-                .bounds(modalLeft + modalWidth - modalButtonWidth - 8, modalButtonY, modalButtonWidth, 20).build());
+                .bounds(stackConfirmationButtons ? modalLeft + 8 : modalLeft + modalWidth - modalButtonWidth - 8,
+                        modalButtonY + (stackConfirmationButtons ? 26 : 0), modalButtonWidth, 20).build());
         if (selectedEntryId == null && layout.itemCount() > 0) selectIndex(0, true);
         else {
             rebuildSelectedModel();
@@ -346,16 +365,20 @@ public final class PickerScreen extends Screen {
     }
 
     private void renderConfirmation(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        int modalWidth = Math.max(80, Math.min(300, width - 24));
-        int left = (width - modalWidth) / 2;
-        int top = height / 2 - 44;
-        graphics.fill(left, top, left + modalWidth, top + 98, 0xEF202338);
+        int modalWidth = (int) confirmationPanel.width();
+        int left = (int) confirmationPanel.x();
+        int top = (int) confirmationPanel.y();
+        int center = left + modalWidth / 2;
+        graphics.fill(left, top, left + modalWidth, (int) confirmationPanel.bottom(), 0xEF202338);
         graphics.fill(left, top, left + modalWidth, top + 2, ACCENT);
-        graphics.drawCenteredString(font, "Choose this starter?", width / 2, top + 12, TEXT);
-        graphics.drawCenteredString(font, fit(selectedSummary(), modalWidth - 16), width / 2, top + 30, TEXT);
-        graphics.drawCenteredString(font, fit("This choice can only be made once.", modalWidth - 16), width / 2, top + 46, MUTED);
+        graphics.drawCenteredString(font, fit("Choose this starter?", modalWidth - 16), center, top + 12, TEXT);
+        graphics.drawCenteredString(font, fit(selectedSummary(), modalWidth - 16), center, top + 30, TEXT);
+        for (int i = 0; i < confirmationWarningLines.size(); i++) {
+            graphics.drawCenteredString(font, confirmationWarningLines.get(i), center, top + 46 + i * font.lineHeight, MUTED);
+        }
         confirmYesButton.render(graphics, mouseX, mouseY, partialTick);
         confirmBackButton.render(graphics, mouseX, mouseY, partialTick);
+        renderedConfirmationFrames++;
     }
 
     @Override
