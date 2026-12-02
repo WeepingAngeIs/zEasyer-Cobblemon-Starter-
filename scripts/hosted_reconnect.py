@@ -1,0 +1,447 @@
+"""Focused full-source-roster and real reconnect checks; reuse the exact green beta.2 JAR.
+
+Packaged-launch utilities retain the existing hosted_client.py launch format.
+No completed synthetic matrix, unit suite, or GameTests run in this path.
+"""
+import hashlib
+import json
+import os
+import pathlib
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import time
+import zipfile
+
+if os.environ.get("GITHUB_ACTIONS") != "true":
+    raise SystemExit("This verification is restricted to hosted GitHub Actions.")
+
+root = pathlib.Path.cwd().resolve()
+server_dir = root / "runs/server"
+client_dir = root / "runs/client"
+server_dir.mkdir(parents=True, exist_ok=True)
+client_dir.mkdir(parents=True, exist_ok=True)
+client_evidence_dir = root / "build/unyielding-reconnect-evidence"
+client_evidence_dir.mkdir(parents=True, exist_ok=True)
+
+
+def sha256(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def generated_launch(path):
+    """Read the known MDG 2.0.149 Unix format without executing generated shell text."""
+    environment = {}
+    command = None
+    working_directory = None
+    for raw_line in path.read_text().splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            tokens = shlex.split(line)
+            require(len(tokens) == 2 and "=" in tokens[1], f"Unknown MDG export format in {path}")
+            name, value = tokens[1].split("=", 1)
+            environment[name] = value
+            continue
+        lexer = shlex.shlex(line, posix=True, punctuation_chars="();")
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        tokens = list(lexer)
+        require(command is None and len(tokens) == 12 and tokens[:2] == ["(", "cd"]
+                and tokens[3:5] == [";", "exec"] and tokens[-1] == ")",
+                f"Unknown MDG launch format in {path}")
+        working_directory = pathlib.Path(tokens[2]).resolve()
+        command = tokens[5:-1]
+    require(command is not None and len(command) == 6, f"No MDG Java launch in {path}")
+    require(command[4] == "net.neoforged.devlaunch.Main"
+            and command[3].startswith("-Dfml.modFolders=")
+            and all(command[index].startswith("@") for index in (1, 2, 5)),
+            f"Unexpected MDG Java argument structure in {path}")
+    groups = []
+    for part in command[3].split("=", 1)[1].split(os.pathsep):
+        require("%%" in part, f"Ungrouped MDG mod path in {path}")
+        name, location = part.split("%%", 1)
+        groups.append((name, pathlib.Path(location).resolve()))
+    own_paths = [location for name, location in groups if name == "easierstarter"]
+    require(own_paths, f"No easierstarter mod group in {path}")
+    return {"source": path, "environment": environment, "command": command,
+            "working_directory": working_directory, "groups": groups, "own_paths": own_paths}
+
+
+def java_arg(value):
+    """Quote one Java @argument-file token using the launcher's double-quote rules."""
+    require("\n" not in value and "\r" not in value, "Newline in a launch argument")
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def packaged_launch(parsed, role, artifact, expected_hash, probe_root, all_loose_paths):
+    command = list(parsed["command"])
+    classpath_source = pathlib.Path(command[1][1:])
+    classpath_tokens = shlex.split(classpath_source.read_text(), comments=True)
+    require(len(classpath_tokens) == 2 and classpath_tokens[0] == "-classpath",
+            f"Unknown MDG classpath argument-file format: {classpath_source}")
+    original_classpath = [pathlib.Path(part).resolve() for part in classpath_tokens[1].split(os.pathsep)]
+    require(all(path in original_classpath for path in parsed["own_paths"]),
+            f"An original {role} mod output is absent from its runtime classpath")
+    runtime_classpath = [path for path in original_classpath
+                         if path not in all_loose_paths and path not in (artifact, probe_root)]
+    runtime_classpath.extend((artifact, probe_root))
+    require(not any(path in all_loose_paths for path in runtime_classpath), "Loose production output retained")
+    # VM/program argument files must not contain a second, unhandled reference to loose mod output.
+    # The 2.0.149 generated format stores these outputs only in the classpath and mod group.
+    for index in (2, 5):
+        content = pathlib.Path(command[index][1:]).read_text()
+        require(not any(str(path) in content for path in all_loose_paths),
+                f"Unexpected loose mod output in {role} auxiliary arguments")
+    launch_dir = root / "build/packaged-client-probe"
+    launch_dir.mkdir(parents=True, exist_ok=True)
+    classpath_file = launch_dir / f"{role}-classpath.args"
+    classpath_file.write_text("-classpath\n" + java_arg(os.pathsep.join(map(str, runtime_classpath))) + "\n")
+    command[1] = "@" + str(classpath_file)
+    groups = [(name, location) for name, location in parsed["groups"] if name != "easierstarter"]
+    groups.extend((("easierstarter", artifact), ("easierstarter", probe_root)))
+    mod_folders = os.pathsep.join(name + "%%" + str(location) for name, location in groups)
+    command[3] = "-Dfml.modFolders=" + mod_folders
+    command[4:4] = ["-Deasierstarter.ci.artifact=" + str(artifact),
+                    "-Deasierstarter.ci.artifactSha256=" + expected_hash,
+                    "-Deasierstarter.ci.probeRoot=" + str(probe_root),
+                    "-Deasierstarter.ci.excludedRoots=" + os.pathsep.join(map(str, sorted(all_loose_paths)))]
+    environment = dict(parsed["environment"])
+    environment.pop("MOD_CLASSES", None)
+    require(not any(str(path) in value for path in all_loose_paths for value in environment.values()),
+            f"Unhandled loose mod output in {role} launch environment")
+    script = launch_dir / f"run-{role}-packaged.sh"
+    lines = ["#!/usr/bin/env bash", "set -euo pipefail", "unset MOD_CLASSES"]
+    lines.extend("export " + shlex.quote(name + "=" + value) for name, value in environment.items())
+    lines.extend(("cd " + shlex.quote(str(parsed["working_directory"])),
+                  "exec " + " ".join(map(shlex.quote, command))))
+    script.write_text("\n".join(lines) + "\n")
+    return script, {"generatedScript": str(parsed["source"]), "packagedScript": str(script),
+                    "removedLooseOutputs": sorted(map(str, all_loose_paths)),
+                    "runtimeClasspath": list(map(str, runtime_classpath)), "modFolders": mod_folders}
+
+
+jars = list((root / "build/libs").glob("*.jar"))
+require(len(jars) == 1, f"Expected one unchanged distributable JAR, found: {jars}")
+artifact = jars[0].resolve()
+artifact_hash = sha256(artifact)
+with zipfile.ZipFile(artifact) as archive:
+    require("dev/anya/easierstarter/EasierStarter.class" in archive.namelist(), "Addon entry point missing from JAR")
+    require(not any(name.startswith("dev/anya/easierstarter/ci/") for name in archive.namelist()),
+            "Distributable unexpectedly includes CI helpers")
+    source = json.loads(archive.read("presets/unyielding.json"))
+
+server_generated = list((root / "build").rglob("runServer.sh"))
+client_generated = list((root / "build").rglob("runClient.sh"))
+require(len(server_generated) == len(client_generated) == 1, "Generated client/server launch scripts are ambiguous")
+server_launch = generated_launch(server_generated[0])
+client_launch = generated_launch(client_generated[0])
+require(server_launch["working_directory"] == server_dir and client_launch["working_directory"] == client_dir,
+        "Generated launches do not target the disposable client/server directories")
+loose_paths = set(server_launch["own_paths"]) | set(client_launch["own_paths"])
+require(all(path.is_dir() for path in loose_paths), "Original mod group should contain loose build directories")
+probe_root = root / "build/ci-probe-only"
+if probe_root.exists():
+    shutil.rmtree(probe_root)
+probe_root.mkdir(parents=True)
+probe_entries = {}
+prefix = pathlib.Path("dev/anya/easierstarter/ci")
+for loose in sorted(loose_paths):
+    for source_file in sorted((loose / prefix).rglob("*.class")):
+        require(not source_file.is_symlink(), "CI class source must be a regular build file")
+        relative = source_file.relative_to(loose)
+        target = probe_root / relative
+        digest = sha256(source_file)
+        key = relative.as_posix()
+        require(key not in probe_entries or probe_entries[key] == digest, "Conflicting CI helper class outputs")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source_file, target)
+        require(sha256(target) == digest, "CI helper copy changed its bytes")
+        probe_entries[key] = digest
+for required in ("ClientProbe.class", "ServerProbe.class", "PackagedArtifactEvidence.class"):
+    require((prefix / required).as_posix() in probe_entries, f"Required CI helper missing: {required}")
+require(all(path.relative_to(probe_root).as_posix().startswith(prefix.as_posix() + "/")
+            and path.suffix == ".class" for path in probe_root.rglob("*") if path.is_file()),
+        "CI helper directory contains production files")
+server_script, server_input = packaged_launch(server_launch, "server", artifact, artifact_hash, probe_root, loose_paths)
+client_script, client_input = packaged_launch(client_launch, "client", artifact, artifact_hash, probe_root, loose_paths)
+artifact_audit = {"artifact": str(artifact), "bytes": artifact.stat().st_size, "sha256Before": artifact_hash,
+                  "ciClassHashes": probe_entries, "serverLaunch": server_input, "clientLaunch": client_input}
+audit_path = client_evidence_dir / "packaged-artifact-inputs.json"
+audit_path.write_text(json.dumps(artifact_audit, indent=2) + "\n")
+print(f"Testing unchanged packaged addon: {artifact.name} SHA-256 {artifact_hash}", flush=True)
+
+CANDIDATE_COMMIT = "e884239df15756fa7f244754247d358b8fe41634"
+BASELINE_RUN = "46731529341"
+EXPECTED_JAR = "56cec0d118d14cbbcac2d04969c6027b5e27024a2a56729660d659569d9e741c"
+EXPECTED_SOURCE = "591835a82ae1bfdc72ef8e07292eae6ea82cd9cd2c2f5971bc41263907d24e6d"
+require(artifact_hash == EXPECTED_JAR and artifact.stat().st_size == 107858,
+        "Focused verification must use the exact previously green beta.2 artifact")
+source_path = root / "evidence/source/starters.json"
+require(sha256(source_path) == EXPECTED_SOURCE, "Approved source config bytes changed")
+original = json.loads(source_path.read_text())
+require(len(original["starters"]) == len(source["regions"]) == 16, "Source region count changed")
+for flag in ("allowStarterOnJoin", "promptStarterOnceOnly", "useConfigStarters"):
+    require(source[flag] == original[flag], "Source behavior flag changed: " + flag)
+for before, after in zip(original["starters"], source["regions"]):
+    for field in ("name", "order", "displayName", "randomStarter"):
+        require(before[field] == after[field], "Source region mapping changed: " + field)
+    require(before["pokemon"] == [entry["properties"] for entry in after["entries"]],
+            "Source starter order or raw species/form properties changed")
+require(sum(len(region["entries"]) for region in source["regions"]) == 153, "Source starter count changed")
+with zipfile.ZipFile(artifact) as archive:
+    provenance = json.loads(archive.read("presets/provenance.json"))
+    preset_hash = hashlib.sha256(archive.read("presets/unyielding.json")).hexdigest()
+require(provenance["sourceConfigSha256"] == EXPECTED_SOURCE, "Packaged provenance differs")
+dependency_root = pathlib.Path(os.environ.get("GRADLE_USER_HOME", str(pathlib.Path.home() / ".gradle")))
+cobblemon_jars = list(dependency_root.glob("caches/modules-2/files-2.1/maven.modrinth/cobblemon/xsVHrAsY/**/*.jar"))
+require(len(cobblemon_jars) == 1, "Exact resolved Cobblemon dependency is ambiguous")
+with cobblemon_jars[0].open("rb") as stream:
+    cobblemon_hash = hashlib.file_digest(stream, "sha512").hexdigest()
+require(cobblemon_hash == "060579fb8ac67ddd131c9cc9076ef512cda9e66e7a584c7c82326be9ef0cbb69ce6c99ff772aa78f990dc1b771bac02f3bbba68a9c7ff68c557009c64f733d04",
+        "Exact Cobblemon 1.8.4 dependency hash changed")
+source_report = {
+    "passed": True, "sourceConfigSha256": EXPECTED_SOURCE, "packagedPresetSha256": preset_hash,
+    "sourceArchiveCopies": provenance["sourceArchiveCopies"],
+    "regions": [{"id": region["id"], "name": region["name"], "entries": len(region["entries"])} for region in source["regions"]],
+    "entryCount": 153, "exactOrderPropertiesFormsAndFlagsMatch": True,
+    "cobblemonVersion": "1.8.4+1.21.1", "cobblemonSha512": cobblemon_hash,
+    "defaultBundledPresetUsed": True,
+    "scope": "Exact already-approved config from supplied Unyielding 1.0.14/1.0.15 exports; not a read of a live instance or all external pack files"
+}
+(client_evidence_dir / "source-input.json").write_text(json.dumps(source_report, indent=2) + "\n")
+
+# No custom roster is written. The actual addon must create its bundled default on first start.
+config_path = server_dir / "config/easierstarter/roster.json"
+require(not config_path.exists() and not (server_dir / "world").exists(), "Focused fixture must begin with a fresh disposable world/config")
+(server_dir / "eula.txt").write_text("eula=true\n")
+(server_dir / "server.properties").write_text(
+    "server-ip=127.0.0.1\nserver-port=25565\nonline-mode=false\nenforce-secure-profile=false\n"
+    "use-native-transport=false\nview-distance=2\nsimulation-distance=2\nspawn-protection=0\n"
+    "level-type=minecraft:flat\ngenerate-structures=false\ndifficulty=peaceful\ngamemode=creative\n"
+    "max-tick-time=180000\nlevel-seed=1\nspawn-animals=false\nspawn-monsters=false\n")
+(client_dir / "options.txt").write_text(
+    "renderDistance:2\nsimulationDistance:2\ngraphicsMode:0\nmipmapLevels:0\nparticles:2\n"
+    "renderClouds:false\nenableVsync:false\nmaxFps:30\nskipMultiplayerWarning:true\n"
+    "onboardAccessibility:false\nnarrator:0\nsoundCategory_master:0.0\ntutorialStep:none\n")
+private_dir = root / "build/reconnect-private"
+private_dir.mkdir(parents=True, exist_ok=False)
+debug_dir = root / "build/reconnect-debug"
+debug_dir.mkdir(parents=True, exist_ok=True)
+base_env = dict(os.environ, EASIER_STARTER_RECONNECT="1",
+                EASIER_STARTER_RECONNECT_PRIVATE=str(private_dir),
+                EASIER_STARTER_RECONNECT_EVIDENCE=str(client_evidence_dir),
+                EASIER_STARTER_CANDIDATE_COMMIT=CANDIDATE_COMMIT,
+                LIBGL_ALWAYS_SOFTWARE="1", ALSOFT_DRIVERS="null")
+server = None
+server_stream = None
+client = None
+reports = []
+captures = []
+server_processes = 0
+baseline_identity = None
+
+
+def start_server():
+    global server, server_stream, server_processes
+    server_processes += 1
+    path = debug_dir / f"server-{server_processes}.log"
+    server_stream = path.open("w")
+    env = dict(base_env, EASIER_STARTER_SERVER_PROCESS=str(server_processes))
+    server = subprocess.Popen(["bash", str(server_script)], stdin=subprocess.PIPE, stdout=server_stream,
+                              stderr=subprocess.STDOUT, text=True, env=env, start_new_session=True)
+    deadline = time.monotonic() + 240
+    while time.monotonic() < deadline:
+        require(server.poll() is None, "Disposable dedicated server exited during startup")
+        if "Done (" in path.read_text(errors="replace"):
+            break
+        time.sleep(1)
+    else:
+        raise RuntimeError("Disposable dedicated server did not become ready")
+    require(config_path.is_file() and json.loads(config_path.read_text()) == source,
+            "Actual default-created roster differs from the exact packaged source")
+    server.stdin.write("time set noon\nweather clear\ngamerule doDaylightCycle false\n"
+                       "gamerule doWeatherCycle false\ngamerule doMobSpawning false\n"
+                       "gamerule spawnRadius 0\nsetworldspawn 0 -60 0\n")
+    server.stdin.flush()
+    print(f"Disposable server process {server_processes} loaded the exact 16-group/153-entry bundled roster.", flush=True)
+
+
+def stop_server():
+    global server, server_stream
+    if server is not None and server.poll() is None:
+        server.stdin.write("save-all flush\nstop\n")
+        server.stdin.flush()
+        server.wait(timeout=60)
+        require(server.returncode == 0, "Disposable server did not shut down cleanly")
+    if server_stream is not None:
+        server_stream.close()
+        server_stream = None
+    server = None
+
+
+def await_json(path, seconds=30):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if path.is_file():
+            try:
+                return json.loads(path.read_text())
+            except json.JSONDecodeError:
+                pass
+        time.sleep(0.25)
+    raise RuntimeError("Expected completed report missing: " + path.name)
+
+
+try:
+    start_server()
+    for phase in ("before-pick", "choose", "reconnect", "restart"):
+        if phase == "reconnect":
+            # Operator preview runs only on the disposable fixture, after its one legitimate starter pick.
+            server.stdin.write("op EasierCIBot\n")
+            server.stdin.flush()
+        if phase == "restart":
+            stop_server()
+            start_server()
+        (private_dir / "current-phase.txt").write_text(phase)
+        log_path = debug_dir / ("client-" + phase + ".log")
+        print("Starting fresh real client connection: " + phase, flush=True)
+        with log_path.open("w") as stream:
+            client = subprocess.Popen(["xvfb-run", "-a", "-s", "-screen 0 1920x1080x24", "bash", str(client_script)],
+                                      stdout=stream, stderr=subprocess.STDOUT,
+                                      env=dict(base_env, EASIER_STARTER_RECONNECT_PHASE=phase), start_new_session=True)
+            client.wait(timeout=540)
+        client_result_path = client_evidence_dir / phase / "result.json"
+        client_report = await_json(client_result_path)
+        server_report_path = client_evidence_dir / ("server-" + phase + ".json")
+        server_report = await_json(server_report_path)
+        require(client.returncode == 0 and client_report.get("passed") is True,
+                f"Real client {phase} failed: {client_report.get('failure', 'missing success')}")
+        require(server_report.get("passed") is True, f"Real server {phase} failed: {server_report.get('failure')}")
+        for role, report in (("client", client_report), ("server", server_report)):
+            runtime = report.get("packagedArtifact", {})
+            require(runtime.get("sha256") == artifact_hash and runtime.get("primaryFile") == str(artifact),
+                    role + " did not load the exact unchanged packaged JAR")
+        require(server_report["exactBundledRosterActive"] is True, "Server changed the active source roster")
+        if phase == "before-pick":
+            require(client_report["exactBundledRosterReceived"] is True
+                    and client_report["sixteenthRegionAndLastEntryReachedThroughUi"] is True
+                    and client_report["randomResultShownWithoutGrant"] is True
+                    and server_report["unconfirmedDisconnectDidNotReserveOrGrant"] is True,
+                    "Full source-roster pre-grant coverage did not complete")
+        else:
+            ci = (private_dir / ("client-identity-" + phase + ".txt")).read_text()
+            si = (private_dir / ("server-identity-" + phase + ".txt")).read_text()
+            require(ci == si and re.fullmatch("[0-9a-f]{64}", ci), "Client and server retained different Pokemon")
+            if baseline_identity is None:
+                baseline_identity = ci
+            require(ci == baseline_identity, "A reconnect or restart replaced the previously granted Pokemon")
+            client_report["clientServerSamePokemonIdentity"] = True
+            server_report["clientServerSamePokemonIdentity"] = True
+            if phase == "choose":
+                require(client_report["preDisconnectChoiceRejectedAfterRealReconnect"] is True
+                        and client_report["freshSessionAfterRealReconnect"] is True
+                        and client_report["visibleRandomCandidateGrantedExactlyOnce"] is True,
+                        "Pre-grant reconnect or source-roster confirmation coverage missing")
+            else:
+                require(client_report["priorPickPreservedAfterRealReconnect"] is True
+                        and client_report["duplicateConfirmationsRejected"] == 2
+                        and client_report["randomAndOpenRejectedForPriorPick"] is True,
+                        "Post-grant reconnect protection did not complete")
+            if phase == "reconnect":
+                require(client_report["adminPreviewAfterPriorPickReadOnly"] is True
+                        and client_report["adminPreviewForgedConfirmationRejected"] is True,
+                        "Actual operator preview of prior-picked player did not complete")
+        client_result_path.write_text(json.dumps(client_report, indent=2) + "\n")
+        server_report_path.write_text(json.dumps(server_report, indent=2) + "\n")
+        for capture in client_report["captures"]:
+            image = client_evidence_dir / capture["file"]
+            require(image.is_file() and sha256(image) == capture["sha256"], "Original capture checksum changed")
+            require(capture["jarSha256"] == EXPECTED_JAR and capture["candidateCommit"] == CANDIDATE_COMMIT,
+                    "Capture is attributed to another candidate")
+            captures.append(capture)
+        reports.append({"phase": phase, "client": phase + "/result.json", "server": server_report_path.name,
+                        "passed": True, "partyCount": server_report["partyCount"],
+                        "connectionOrdinal": server_report["connectionOrdinalInServerProcess"],
+                        "serverProcess": server_report["serverProcess"]})
+        print(f"Passed real connection {phase}: actual party count {server_report['partyCount']}; original captures {len(client_report['captures'])}.", flush=True)
+    stop_server()
+    require(len(captures) == 11, "Focused original screenshots incomplete")
+    require([item["connectionOrdinal"] for item in reports] == [1, 2, 3, 1], "Real server login sequence changed")
+    verification = {
+        "passed": True, "file": artifact.name, "sha256": artifact_hash, "bytes": artifact.stat().st_size,
+        "candidateCommit": CANDIDATE_COMMIT, "candidateBuildRun": BASELINE_RUN,
+        "verificationCommit": os.environ["GITHUB_SHA"], "verificationRun": os.environ["GITHUB_RUN_ID"],
+        "minecraft": "1.21.1", "neoforge": "21.1.249", "java": "21", "cobblemon": "1.8.4+1.21.1",
+        "sourceConfigSha256": EXPECTED_SOURCE, "sourceRosterGroups": 16, "sourceRosterEntries": 153,
+        "freshActualClientConnections": 4, "dedicatedServerProcesses": server_processes,
+        "clientServerPokemonIdentityPreserved": True, "noGrantBeforeConfirmation": True,
+        "preGrantReconnectStaleChoiceRejected": True, "postGrantReconnectProtected": True,
+        "cleanServerRestartProtected": True, "actualAdminPreviewReadOnly": True,
+        "sourceRosterDefaultAndNetworkMappingVerified": True, "originalCaptureCount": len(captures),
+        "reusedGreenRun": "https://github.com/WeepingAngeIs/zEasyer-Cobblemon-Starter-/actions/runs/" + BASELINE_RUN,
+        "reusedWithoutRerun": "76 JUnit tests, 547 server assertions and 13 synthetic size/scale scenarios from the exact same candidate",
+        "limits": ["Exact supplied approved roster, not a read of a later private live config", "Not the full Unyielding pack",
+                   "Software OpenGL and automated screen inputs", "NeoForge development launcher with packaged production JAR and excluded CI helpers",
+                   "Clean server restart; abrupt host power loss is not claimed"]
+    }
+    (client_evidence_dir / "verification.json").write_text(json.dumps(verification, indent=2) + "\n")
+    manifest = dict(verification, run="https://github.com/WeepingAngeIs/zEasyer-Cobblemon-Starter-/actions/runs/" + os.environ["GITHUB_RUN_ID"],
+                    namedEvidenceArtifact="easier-starter-roster-reconnect-evidence-" + os.environ["GITHUB_SHA"],
+                    separateVisualDemo=False, syntheticRoster=False, originalCaptures=captures, phases=reports,
+                    privacy="Original screenshots and structured results only; private handoff tokens, player/world saves, identity fingerprints and raw logs excluded")
+    (client_evidence_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    (client_evidence_dir / "README.txt").write_text(
+        "EASIER STARTER — EXACT SUPPLIED ROSTER / REAL RECONNECT EVIDENCE\n\n"
+        + "Run: " + manifest["run"] + "\nVerification commit: " + os.environ["GITHUB_SHA"]
+        + "\nUnchanged candidate commit: " + CANDIDATE_COMMIT + "\nOriginal candidate build run: " + BASELINE_RUN
+        + "\nJAR: " + artifact.name + "\nSHA-256: " + artifact_hash
+        + "\nSource config SHA-256: " + EXPECTED_SOURCE
+        + "\n\nFour fresh actual Minecraft client connections use the same disposable player identity. "
+          "The dedicated server remains running between connections 1–3, then shuts down cleanly and restarts for connection 4. "
+          "The actual addon creates its bundled default config; the synthetic 15/16/20 fixture is not used.\n\n"
+          "The reports establish no grant/reservation before confirmation, stale unconfirmed-token rejection after reconnect, "
+          "one exact visible Random candidate grant, duplicate/Random/open rejection after reconnect, real operator preview after an existing pick, "
+          "and the same party Pokemon/committed receipt after clean restart.\n\n"
+        + "Reused green evidence, not rerun: " + verification["reusedGreenRun"] + "\n"
+        + verification["reusedWithoutRerun"] + ". Headless checks have no screenshots.\n\n"
+        + "Limits: " + "; ".join(verification["limits"]) + ".\n\n"
+        + "\n".join(capture["file"] + " — " + capture["scenario"] for capture in captures) + "\n")
+    artifact_audit["fourRealClientConnectionsVerifiedExactJar"] = True
+    artifact_audit["twoServerProcessesVerifiedExactJar"] = True
+    print("Exact source roster and all real reconnect/restart checks passed.", flush=True)
+finally:
+    if client is not None and client.poll() is None:
+        os.killpg(client.pid, signal.SIGTERM)
+        try:
+            client.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            os.killpg(client.pid, signal.SIGKILL)
+    if server is not None and server.poll() is None:
+        try:
+            stop_server()
+        except (BrokenPipeError, subprocess.TimeoutExpired):
+            if server is not None and server.poll() is None:
+                os.killpg(server.pid, signal.SIGTERM)
+    artifact_audit["sha256After"] = sha256(artifact)
+    artifact_audit["artifactBytesUnchanged"] = artifact_audit["sha256After"] == EXPECTED_JAR
+    audit_path.write_text(json.dumps(artifact_audit, indent=2) + "\n")
+    if not (client_evidence_dir / "verification.json").exists():
+        # Failure diagnostics contain only a short sanitized tail, never raw player/world files or tokens.
+        tails = []
+        for log in sorted(debug_dir.glob("*.log")):
+            tail = "\n".join(log.read_text(errors="replace").splitlines()[-90:])
+            tail = re.sub(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", "[fixture-identity-redacted]", tail)
+            tails.append(log.name + "\n" + tail.replace(str(root), "$WORKSPACE"))
+        (client_evidence_dir / "sanitized-failure-diagnostics.txt").write_text("\n\n".join(tails))
+    shutil.rmtree(private_dir, ignore_errors=True)
+    require(artifact_audit["artifactBytesUnchanged"], "The previously green candidate JAR bytes changed")
+

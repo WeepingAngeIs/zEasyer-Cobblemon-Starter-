@@ -3,13 +3,22 @@ on:
   push:
     branches: ['codex/easier-starter-*']
   workflow_dispatch:
+    inputs:
+      scope:
+        description: 'full or roster-reconnect (reuse the exact green beta.2 JAR)'
+        required: true
+        default: 'full'
+        type: choice
+        options: [full, roster-reconnect]
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: easier-starter-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   verify:
+    if: ${{ !contains(github.event.head_commit.message, '[roster-reconnect]') && inputs.scope != 'roster-reconnect' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -112,5 +121,79 @@ jobs:
             runs/**/crash-reports/
             build/verification.json
             evidence/
+          if-no-files-found: warn
+          retention-days: 30
+  roster-reconnect:
+    if: ${{ contains(github.event.head_commit.message, '[roster-reconnect]') || inputs.scope == 'roster-reconnect' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Require unchanged production source and dependency pins
+        run: >-
+          git diff --exit-code e884239df15756fa7f244754247d358b8fe41634 HEAD --
+          src/main/java src/main/resources build.gradle settings.gradle gradle.properties
+          ':!src/main/java/dev/anya/easierstarter/ci'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.2.1'
+          cache-read-only: false
+      - name: Reuse the exact successful beta.2 artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: easier-starter-tested-e884239df15756fa7f244754247d358b8fe41634
+          run-id: 46731529341
+          github-token: ${{ github.token }}
+          path: build/baseline-input
+      - name: Verify the reused artifact before preparing launches
+        shell: python
+        run: |
+          import pathlib, hashlib, json, shutil
+          root=pathlib.Path('build/baseline-input')
+          jars=list(root.rglob('Easier-Cobblemon-Starter-0.1.0-beta.2.jar'))
+          assert len(jars)==1,jars
+          jar=jars[0]
+          digest=hashlib.file_digest(jar.open('rb'),'sha256').hexdigest()
+          assert digest=='56cec0d118d14cbbcac2d04969c6027b5e27024a2a56729660d659569d9e741c',digest
+          assert jar.stat().st_size==107858
+          receipts=list(root.rglob('verification.json'))
+          assert len(receipts)==1
+          receipt=json.loads(receipts[0].read_text())
+          assert receipt['commit']=='e884239df15756fa7f244754247d358b8fe41634'
+          assert receipt['run_id']=='46731529341'
+          assert receipt['sha256']==digest
+          pathlib.Path('build/libs').mkdir(parents=True,exist_ok=True)
+          shutil.copyfile(jar,pathlib.Path('build/libs')/jar.name)
+          print('Reusing exact green beta.2 JAR:',digest)
+      - name: Compile CI helpers and prepare launches without rerunning completed suites
+        run: gradle --no-daemon -PclientProbe classes createClientLaunchScript createServerLaunchScript
+      - name: Install virtual display for focused real clients
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb libgl1-mesa-dri libxcursor1 libxrandr2 libxi6 libxinerama1 libasound2t64
+      - name: Verify approved full roster and four actual client connections
+        run: python3 scripts/hosted_reconnect.py
+      - name: Upload unchanged candidate with new verification receipt
+        uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: easier-starter-reconnect-tested-${{ github.sha }}
+          path: |
+            build/libs/*.jar
+            build/unyielding-reconnect-evidence/verification.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload one original focused evidence artifact
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: easier-starter-roster-reconnect-evidence-${{ github.sha }}
+          path: build/unyielding-reconnect-evidence/
           if-no-files-found: warn
           retention-days: 30

@@ -80,6 +80,10 @@ public final class ClientProbe {
     private ClientProbe() {}
 
     public static void initialize() {
+        if ("1".equals(System.getenv("EASIER_STARTER_RECONNECT"))) {
+            UnyieldingReconnectClient.initialize();
+            return;
+        }
         if (!Boolean.getBoolean("easierstarter.ci.client") || initialized) return;
         initialized = true;
         startedNanos = System.nanoTime();

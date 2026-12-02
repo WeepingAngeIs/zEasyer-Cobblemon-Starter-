@@ -20,6 +20,10 @@ import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 public final class ServerProbe {
     private ServerProbe() {}
     public static void initialize() {
+        if ("1".equals(System.getenv("EASIER_STARTER_RECONNECT"))) {
+            UnyieldingReconnectServer.initialize();
+            return;
+        }
         if (Boolean.getBoolean("easierstarter.ci.server"))
             NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, ServerProbe::logout);
     }

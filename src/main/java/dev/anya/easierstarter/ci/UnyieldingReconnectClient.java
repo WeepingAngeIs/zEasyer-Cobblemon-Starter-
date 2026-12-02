@@ -1,0 +1,536 @@
+package dev.anya.easierstarter.ci;
+
+import com.cobblemon.mod.common.client.CobblemonClient;
+import com.cobblemon.mod.common.pokemon.Pokemon;
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.mojang.blaze3d.platform.NativeImage;
+import dev.anya.easierstarter.EasierStarter;
+import dev.anya.easierstarter.client.PickerScreen;
+import dev.anya.easierstarter.core.Roster;
+import dev.anya.easierstarter.core.RosterCodec;
+import dev.anya.easierstarter.network.PickerState;
+import dev.anya.easierstarter.network.StarterNetwork;
+import dev.anya.easierstarter.ui.PickerLayout;
+import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Objects;
+import java.util.function.Consumer;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.components.Button;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RenderFrameEvent;
+import net.neoforged.neoforge.common.NeoForge;
+import org.lwjgl.glfw.GLFW;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/** Focused real connections with the unchanged packaged beta.2 and its full bundled roster. */
+public final class UnyieldingReconnectClient {
+    private static final Logger LOGGER = LoggerFactory.getLogger("easierstarter/roster-reconnect");
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final JsonObject RESULT = new JsonObject();
+    private static final JsonArray CAPTURES = new JsonArray();
+    private static final JsonArray MESSAGES = new JsonArray();
+    private static String phase;
+    private static Path output;
+    private static Path privateState;
+    private static Roster expectedRoster;
+    private static Stage stage = Stage.WAIT_JOIN;
+    private static Stage afterCapture;
+    private static long startedNanos;
+    private static long joinedNanos;
+    private static long ticks;
+    private static long frames;
+    private static long stageTick;
+    private static long stageFrame;
+    private static int errors;
+    private static int successes;
+    private static int errorBaseline;
+    private static boolean finished;
+    private static String captureName;
+    private static String captureScenario;
+    private static boolean capturePicker;
+    private static PickerState confirmedState;
+    private static PickerState.EntryView confirmedView;
+
+    private UnyieldingReconnectClient() {}
+
+    public static void initialize() {
+        phase = System.getenv("EASIER_STARTER_RECONNECT_PHASE");
+        require(List.of("before-pick", "choose", "reconnect", "restart").contains(phase), "Unknown reconnect phase");
+        output = Path.of(System.getenv("EASIER_STARTER_RECONNECT_EVIDENCE")).resolve(phase);
+        privateState = Path.of(System.getenv("EASIER_STARTER_RECONNECT_PRIVATE"));
+        startedNanos = System.nanoTime();
+        RESULT.addProperty("phase", phase);
+        RESULT.addProperty("scope", "Actual rendered client, fresh process per connection, real loopback TCP; exact supplied Unyielding roster in the unchanged packaged beta.2 JAR");
+        RESULT.addProperty("syntheticRoster", false);
+        RESULT.addProperty("disposablePlayerAndWorld", true);
+        RESULT.addProperty("fullUnyieldingPackGameplay", false);
+        RESULT.addProperty("separateVisualDemo", false);
+        RESULT.addProperty("harnessCommit", System.getenv("GITHUB_SHA"));
+        RESULT.addProperty("candidateCommit", System.getenv("EASIER_STARTER_CANDIDATE_COMMIT"));
+        RESULT.addProperty("runId", System.getenv("GITHUB_RUN_ID"));
+        RESULT.add("captures", CAPTURES);
+        RESULT.add("messages", MESSAGES);
+        Consumer<PickerState> receiver = StarterNetwork.clientReceiver;
+        StarterNetwork.clientReceiver = state -> {
+            if (state != null) {
+                JsonObject message = new JsonObject();
+                message.addProperty("status", state.status());
+                message.addProperty("message", state.message());
+                MESSAGES.add(message);
+                if ("error".equals(state.status())) errors++;
+                if ("success".equals(state.status())) successes++;
+            }
+            receiver.accept(state);
+        };
+        NeoForge.EVENT_BUS.addListener(UnyieldingReconnectClient::tick);
+        NeoForge.EVENT_BUS.addListener(UnyieldingReconnectClient::frame);
+    }
+
+    private static void tick(ClientTickEvent.Post event) {
+        if (finished) return;
+        ticks++;
+        Minecraft minecraft = Minecraft.getInstance();
+        try {
+            require(System.nanoTime() - (joinedNanos == 0 ? startedNanos : joinedNanos) < 240_000_000_000L,
+                    "Reconnect phase timed out at " + stage);
+            switch (stage) {
+                case WAIT_JOIN -> {
+                    if (minecraft.player == null || minecraft.level == null || minecraft.getConnection() == null) return;
+                    joinedNanos = System.nanoTime();
+                    minecraft.options.pauseOnLostFocus = false;
+                    minecraft.options.guiScale().set(2);
+                    minecraft.resizeDisplay();
+                    move(Stage.SETUP_WAIT);
+                }
+                case SETUP_WAIT -> {
+                    if (!settled() || party() == null || ticks - stageTick < 30) return;
+                    RESULT.add("packagedArtifact", GSON.toJsonTree(PackagedArtifactEvidence.verify()));
+                    try (var stream = EasierStarter.class.getResourceAsStream("/presets/unyielding.json")) {
+                        require(stream != null, "Bundled preset missing");
+                        expectedRoster = RosterCodec.decode(stream.readAllBytes());
+                    }
+                    require(expectedRoster.regions().size() == 16 && expectedRoster.regions().stream()
+                            .mapToInt(region -> region.entries().size()).sum() == 153, "Unexpected bundled roster size");
+                    require(minecraft.getWindow().getWidth() == 1280 && minecraft.getWindow().getHeight() == 720
+                            && minecraft.getWindow().getGuiScale() == 2.0, "Focused fixture resolution or GUI scale changed");
+                    if (phase.equals("before-pick")) {
+                        noGrant("first full-roster opening");
+                        command("easierstarter");
+                        move(Stage.OPEN_WAIT);
+                    } else if (phase.equals("choose")) {
+                        noGrant("reconnecting before confirmation");
+                        JsonObject stale = readPrivate("unconfirmed.json");
+                        samePlayer(stale);
+                        errorBaseline = errors;
+                        sendSaved(stale, "CHOOSE");
+                        move(Stage.STALE_WAIT);
+                    } else {
+                        verifyGrantedParty(readPrivate("granted.json"));
+                        require(!(minecraft.screen instanceof PickerScreen), "Prior pick reopened automatically on reconnect");
+                        move(Stage.POST_REPLAY_START);
+                    }
+                }
+                case STALE_WAIT -> {
+                    if (!settled() || errors <= errorBaseline) return;
+                    noGrant("replaying the pre-disconnect confirmation token");
+                    RESULT.addProperty("preDisconnectChoiceRejectedAfterRealReconnect", true);
+                    command("easierstarter");
+                    move(Stage.OPEN_WAIT);
+                }
+                case OPEN_WAIT -> {
+                    if (!settled() || !(minecraft.screen instanceof PickerScreen screen) || !ready(screen)) return;
+                    verifyRoster(screen);
+                    require(!screen.stateForTest().preview(), "Expected eligible player session");
+                    noGrant("browsing the exact source roster");
+                    if (phase.equals("before-pick")) {
+                        require("kanto-voltorb".equals(screen.selectedEntryIdForTest()), "Source first entry changed");
+                        capture("source-kanto.png", "Exact bundled source roster: first Kanto entry, pixel strip and undimmed world", Stage.SELECT_ALOLA, true);
+                    } else {
+                        require(!readPrivate("unconfirmed.json").getAsJsonObject("request").get("sessionId").getAsString()
+                                .equals(screen.stateForTest().sessionId()), "Old session was reused after real disconnect");
+                        RESULT.addProperty("freshSessionAfterRealReconnect", true);
+                        move(Stage.RANDOM_START);
+                    }
+                }
+                case SELECT_ALOLA -> {
+                    selectByUi("region-alola", "alola-vulpix-alolan");
+                    move(Stage.ALOLA_WAIT);
+                }
+                case ALOLA_WAIT -> {
+                    PickerScreen screen = picker();
+                    if (!settled() || !ready(screen)) return;
+                    regional(screen, "alola-vulpix-alolan", "cobblemon:vulpix", "Alola", "alolan");
+                    capture("source-alolan-vulpix.png", "Actual Alola source group reached through scrolling region tabs; Alolan Vulpix sprite and center model", Stage.SELECT_GALAR, true);
+                }
+                case SELECT_GALAR -> {
+                    selectByUi("region-galar", "galar-zorua-hisuian");
+                    move(Stage.GALAR_WAIT);
+                }
+                case GALAR_WAIT -> {
+                    PickerScreen screen = picker();
+                    if (!settled() || !ready(screen)) return;
+                    regional(screen, "galar-zorua-hisuian", "cobblemon:zorua", "Hisui", "hisuian");
+                    capture("source-hisuian-zorua.png", "Hisuian Zorua remains the last entry of Galar exactly as supplied; no regional substitution", Stage.SELECT_PALDEA, true);
+                }
+                case SELECT_PALDEA -> {
+                    selectByUi("region-paldea", "paldea-tatsugiri");
+                    move(Stage.PALDEA_WAIT);
+                }
+                case PALDEA_WAIT -> {
+                    PickerScreen screen = picker();
+                    if (!settled() || !ready(screen)) return;
+                    require("paldea-tatsugiri".equals(screen.selectedEntryIdForTest()), "Final region/entry unreachable");
+                    RESULT.addProperty("sixteenthRegionAndLastEntryReachedThroughUi", true);
+                    noGrant("browsing to the final source region");
+                    capture("source-last-region.png", "Sixteenth original group, Paldea, and its last ordered entry reached through real screen input", Stage.RANDOM_START, true);
+                }
+                case RANDOM_START -> {
+                    if (!settled() || !ready(picker())) return;
+                    clickButton(picker(), "Random");
+                    move(Stage.RANDOM_WAIT);
+                }
+                case RANDOM_WAIT -> {
+                    PickerScreen screen = picker();
+                    if (!settled() || !"random_offer".equals(screen.stateForTest().status()) || !ready(screen)) return;
+                    verifyRoster(screen);
+                    confirmedState = screen.stateForTest();
+                    confirmedView = confirmedState.entries().get(screen.selectedEntryIdForTest());
+                    require(confirmedView.id().equals(confirmedState.suggestedEntryId()), "Random did not reveal its selected entry");
+                    require(expectedRoster.regions().stream().anyMatch(region -> region.id().equals(confirmedView.regionId())
+                            && region.entries().stream().anyMatch(entry -> entry.id().equals(confirmedView.id()))), "Random candidate outside exact source roster");
+                    noGrant("showing the full-roster Random result");
+                    RESULT.add("randomResult", GSON.toJsonTree(confirmedView));
+                    RESULT.addProperty("randomResultShownWithoutGrant", true);
+                    capture("source-random-result.png", "Random reveals one candidate from the exact 153-entry source roster before any grant",
+                            phase.equals("before-pick") ? Stage.SAVE_UNCONFIRMED : Stage.CONFIRM_OPEN, true);
+                }
+                case SAVE_UNCONFIRMED -> {
+                    noGrant("disconnecting with an unconfirmed Random candidate");
+                    writePrivate("unconfirmed.json", privateChoice());
+                    RESULT.addProperty("disconnectedBeforeGrant", true);
+                    finish(true, null);
+                }
+                case CONFIRM_OPEN -> {
+                    clickButton(picker(), "Confirm");
+                    require(Boolean.TRUE.equals(field(picker(), "confirming")), "Confirm did not open the final panel");
+                    noGrant("opening confirmation");
+                    move(Stage.CONFIRM_PANEL);
+                }
+                case CONFIRM_PANEL -> {
+                    if (!settled()) return;
+                    capture("source-confirmation.png", "Explicit confirmation of the source-roster Random result after a real reconnect", Stage.CONFIRM_CANCEL, true);
+                }
+                case CONFIRM_CANCEL -> {
+                    clickButton(picker(), "Back");
+                    noGrant("canceling confirmation");
+                    RESULT.addProperty("confirmationBackDidNotGrant", true);
+                    move(Stage.CONFIRM_COMMIT);
+                }
+                case CONFIRM_COMMIT -> {
+                    if (!settled() || !ready(picker())) return;
+                    require(confirmedView.id().equals(picker().selectedEntryIdForTest()), "Confirmation changed the Random result");
+                    confirmedState = picker().stateForTest();
+                    clickButton(picker(), "Confirm");
+                    clickButton(picker(), "Confirm choice");
+                    move(Stage.GRANT_WAIT);
+                }
+                case GRANT_WAIT -> {
+                    if (!settled() || successes != 1 || minecraft.screen instanceof PickerScreen || party() == null || party().isEmpty()) return;
+                    require(party().size() == 1, "Confirmation did not leave exactly one Pokemon");
+                    Pokemon pokemon = party().getFirst();
+                    require(confirmedView.speciesId().equals(pokemon.getSpecies().getResourceIdentifier().toString())
+                            && confirmedView.formName().equals(pokemon.getForm().getName()) && confirmedView.level() == pokemon.getLevel()
+                            && pokemon.getAspects().containsAll(confirmedView.aspects()), "Grant differs from the visible Random candidate");
+                    require(confirmedState.inspectionToken().equals(pokemon.getUuid().toString()), "Prepared candidate identity was rerolled");
+                    JsonObject granted = privateChoice();
+                    granted.addProperty("pokemonUuid", pokemon.getUuid().toString());
+                    writePrivate("granted.json", granted);
+                    verifyGrantedParty(granted);
+                    RESULT.addProperty("visibleRandomCandidateGrantedExactlyOnce", true);
+                    capture("source-after-confirm.png", "Picker closed after the confirmed full-roster Random choice; actual party and receipt checked separately", Stage.FINISH_WAIT, false);
+                }
+                case POST_REPLAY_START -> {
+                    JsonObject granted = readPrivate("granted.json");
+                    errorBaseline = errors;
+                    sendSaved(granted, "CHOOSE");
+                    sendSaved(granted, "CHOOSE");
+                    sendSaved(granted, "RANDOM_PICK");
+                    command("easierstarter");
+                    move(Stage.POST_REPLAY_WAIT);
+                }
+                case POST_REPLAY_WAIT -> {
+                    if (!settled() || errors < errorBaseline + 4) return;
+                    require(successes == 0 && !(minecraft.screen instanceof PickerScreen), "A prior pick was reopened or granted again");
+                    verifyGrantedParty(readPrivate("granted.json"));
+                    RESULT.addProperty("duplicateConfirmationsRejected", 2);
+                    RESULT.addProperty("randomAndOpenRejectedForPriorPick", true);
+                    RESULT.addProperty("priorPickPreservedAfterRealReconnect", true);
+                    capture(phase.equals("restart") ? "after-server-restart.png" : "after-real-reconnect.png",
+                            phase.equals("restart") ? "Same player after clean dedicated-server restart; picker stays closed and previous starter remains"
+                                    : "Same player after a real client disconnect and reconnect; duplicate grants, Random and reopening rejected",
+                            phase.equals("restart") ? Stage.FINISH_WAIT : Stage.ADMIN_OPEN, false);
+                }
+                case ADMIN_OPEN -> {
+                    command("easierstarter preview");
+                    move(Stage.ADMIN_WAIT);
+                }
+                case ADMIN_WAIT -> {
+                    if (!settled() || !(minecraft.screen instanceof PickerScreen screen) || !screen.stateForTest().preview()) return;
+                    verifyRoster(screen);
+                    selectByUi("region-galar", "galar-zorua-hisuian");
+                    move(Stage.ADMIN_FORM_WAIT);
+                }
+                case ADMIN_FORM_WAIT -> {
+                    PickerScreen screen = picker();
+                    if (!settled() || !ready(screen)) return;
+                    regional(screen, "galar-zorua-hisuian", "cobblemon:zorua", "Hisui", "hisuian");
+                    require(screen.stateForTest().preview() && !screen.confirmButtonForTest().active
+                            && !screen.randomButtonForTest().active, "Admin preview enables a grant action");
+                    verifyGrantedParty(readPrivate("granted.json"));
+                    RESULT.addProperty("adminPreviewAfterPriorPickReadOnly", true);
+                    capture("source-admin-preview.png", "Real operator preview of the source roster after an existing pick; Confirm and Random are disabled", Stage.ADMIN_FORGE, true);
+                }
+                case ADMIN_FORGE -> {
+                    PickerState state = picker().stateForTest();
+                    PickerState.EntryView view = state.entries().get(picker().selectedEntryIdForTest());
+                    errorBaseline = errors;
+                    StarterNetwork.send("CHOOSE", state.sessionId(), state.revision(), view.regionId(), view.id(), state.inspectionToken());
+                    move(Stage.ADMIN_FORGE_WAIT);
+                }
+                case ADMIN_FORGE_WAIT -> {
+                    if (!settled() || errors <= errorBaseline) return;
+                    verifyGrantedParty(readPrivate("granted.json"));
+                    require(successes == 0, "Admin preview granted another starter");
+                    RESULT.addProperty("adminPreviewForgedConfirmationRejected", true);
+                    clickButton(picker(), "Close");
+                    move(Stage.FINISH_WAIT);
+                }
+                case FINISH_WAIT -> {
+                    if (!settled()) return;
+                    finish(true, null);
+                }
+                case CAPTURE_WAIT -> { }
+            }
+        } catch (Throwable failure) { finish(false, failure); }
+    }
+
+    private static void verifyRoster(PickerScreen screen) {
+        require(expectedRoster.equals(screen.stateForTest().roster()), "Network roster differs in values/order from exact bundled source");
+        require(screen.stateForTest().entries().size() == 153, "Network descriptor catalogue is incomplete");
+        require(RosterCodec.revision(expectedRoster).equals(screen.stateForTest().revision()), "Network roster revision differs");
+        RESULT.addProperty("exactBundledRosterReceived", true);
+        RESULT.addProperty("rosterRevision", screen.stateForTest().revision());
+        RESULT.addProperty("regionCount", 16);
+        RESULT.addProperty("entryCount", 153);
+        JsonArray groups = new JsonArray();
+        expectedRoster.regions().forEach(region -> groups.add(region.name()));
+        RESULT.add("regionOrder", groups);
+    }
+
+    private static void selectByUi(String regionId, String entryId) throws Exception {
+        PickerScreen screen = picker();
+        PickerLayout.Rect viewport = (PickerLayout.Rect) field(screen, "regionViewport");
+        double x = viewport.x() + viewport.width() / 2.0, y = viewport.y() + viewport.height() / 2.0;
+        screen.mouseScrolled(x, y, 0, 1000);
+        PickerLayout.Rect tab = screen.regionTabBoundsForTest(regionId);
+        for (int attempts = 0; (tab == null || tab.width() < 12) && attempts < 30; attempts++) {
+            require(screen.mouseScrolled(x, y, 0, -3), "Region row did not handle scrolling");
+            tab = screen.regionTabBoundsForTest(regionId);
+        }
+        require(tab != null && tab.width() >= 12 && tab.height() > 0, "Source region tab is unreachable: " + regionId);
+        double tx = tab.x() + tab.width() / 2.0, ty = tab.y() + tab.height() / 2.0;
+        require(screen.mouseClicked(tx, ty, 0), "Source region tab click not handled");
+        screen.mouseReleased(tx, ty, 0);
+        Roster.Region region = expectedRoster.regions().stream().filter(r -> r.id().equals(regionId)).findFirst().orElseThrow();
+        int index = -1;
+        for (int i = 0; i < region.entries().size(); i++) if (region.entries().get(i).id().equals(entryId)) index = i;
+        require(index >= 0, "Expected source entry missing");
+        screen.keyPressed(GLFW.GLFW_KEY_HOME, 0, 0);
+        if (index > 0) {
+            PickerLayout.Rect strip = screen.layoutForTest().viewport();
+            require(screen.mouseScrolled(strip.x() + strip.width() / 2.0, strip.y() + strip.height() / 2.0, 0, -index),
+                    "Source entry roulette scroll not handled");
+        }
+        require(entryId.equals(screen.selectedEntryIdForTest()), "UI selected another source entry");
+    }
+
+    private static void regional(PickerScreen screen, String id, String species, String form, String aspect) {
+        PickerState.EntryView shown = screen.modelViewForTest();
+        require(id.equals(screen.selectedEntryIdForTest()) && shown != null && species.equals(shown.speciesId())
+                && form.equals(shown.formName()) && shown.aspects().contains(aspect) && shown.level() == 10,
+                "Source regional form/model mismatch");
+        RESULT.addProperty(id + "-visual-match", true);
+        if (phase.equals("before-pick")) noGrant("inspecting source regional forms");
+    }
+
+    private static boolean ready(PickerScreen screen) throws Exception {
+        String id = screen.selectedEntryIdForTest();
+        PickerState state = screen.stateForTest();
+        return id != null && id.equals(state.inspectedEntryId()) && !state.inspectionToken().isBlank()
+                && field(screen, "expectedInspectId") == null && Boolean.FALSE.equals(field(screen, "inspectionRejected"))
+                && screen.layoutForTest().isSettled() && screen.modelViewForTest() != null
+                && screen.modelViewForTest().equals(state.entries().get(id))
+                && screen.modelInspectionTokenForTest().equals(state.inspectionToken())
+                && screen.renderedSpriteIdsForTest().contains(id) && screen.renderedPreviewFramesForTest() > 10
+                && screen.spriteCacheSizeForTest() <= 32 && screen.spriteFailureCountForTest() == 0;
+    }
+
+    private static List<Pokemon> party() {
+        var storage = CobblemonClient.INSTANCE.getStorage();
+        if (storage == null) return null;
+        var party = storage.getParty();
+        if (party == null || party.getSlots() == null
+                || storage.getPartyStores().values().stream().noneMatch(registered -> registered == party)) return null;
+        return party.getSlots().stream().filter(Objects::nonNull).toList();
+    }
+
+    private static void noGrant(String action) {
+        require(party() != null && party().isEmpty() && successes == 0, "Grant occurred while " + action);
+    }
+
+    private static void samePlayer(JsonObject saved) {
+        require(saved.get("playerUuid").getAsString().equals(Minecraft.getInstance().player.getUUID().toString()),
+                "Reconnect used a different player identity");
+        RESULT.addProperty("samePlayerIdentity", true);
+    }
+
+    private static void verifyGrantedParty(JsonObject saved) throws Exception {
+        samePlayer(saved);
+        require(party() != null && party().size() == 1, "Reconnect changed the number of party Pokemon");
+        Pokemon pokemon = party().getFirst();
+        PickerState.EntryView expected = GSON.fromJson(saved.get("view"), PickerState.EntryView.class);
+        require(saved.get("pokemonUuid").getAsString().equals(pokemon.getUuid().toString())
+                && expected.speciesId().equals(pokemon.getSpecies().getResourceIdentifier().toString())
+                && expected.formName().equals(pokemon.getForm().getName()) && expected.level() == pokemon.getLevel()
+                && pokemon.getAspects().containsAll(expected.aspects()), "Reconnect changed the existing starter identity or appearance");
+        RESULT.addProperty("partyCount", 1);
+        RESULT.add("retainedStarter", GSON.toJsonTree(expected));
+        RESULT.addProperty("existingStarterIdentityAndAppearancePreserved", true);
+        Files.createDirectories(privateState);
+        Files.writeString(privateState.resolve("client-identity-" + phase + ".txt"), digest(pokemon.getUuid().toString().getBytes(StandardCharsets.UTF_8)));
+    }
+
+    private static JsonObject privateChoice() {
+        JsonObject value = new JsonObject();
+        value.addProperty("playerUuid", Minecraft.getInstance().player.getUUID().toString());
+        value.add("request", GSON.toJsonTree(new StarterNetwork.Request("CHOOSE", confirmedState.sessionId(),
+                confirmedState.revision(), confirmedView.regionId(), confirmedView.id(), confirmedState.inspectionToken())));
+        value.add("view", GSON.toJsonTree(confirmedView));
+        return value;
+    }
+
+    private static JsonObject readPrivate(String name) throws Exception {
+        return JsonParser.parseString(Files.readString(privateState.resolve(name))).getAsJsonObject();
+    }
+
+    private static void writePrivate(String name, JsonObject value) throws Exception {
+        Files.createDirectories(privateState);
+        Files.writeString(privateState.resolve(name), GSON.toJson(value));
+    }
+
+    private static void sendSaved(JsonObject saved, String action) {
+        StarterNetwork.Request request = GSON.fromJson(saved.get("request"), StarterNetwork.Request.class);
+        StarterNetwork.send(action, request.sessionId(), request.revision(), request.regionId(), request.entryId(), request.inspectionToken());
+    }
+
+    private static void command(String command) { Minecraft.getInstance().getConnection().sendCommand(command); }
+    private static PickerScreen picker() {
+        require(Minecraft.getInstance().screen instanceof PickerScreen, "Expected picker at " + stage);
+        return (PickerScreen) Minecraft.getInstance().screen;
+    }
+    private static Object field(PickerScreen screen, String name) throws Exception {
+        Field field = PickerScreen.class.getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(screen);
+    }
+    private static void clickButton(PickerScreen screen, String text) {
+        Button button = screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
+                .filter(candidate -> candidate.visible && candidate.active && text.equals(candidate.getMessage().getString()))
+                .findFirst().orElseThrow(() -> new IllegalStateException("Active button missing: " + text));
+        double x = button.getX() + button.getWidth() / 2.0, y = button.getY() + button.getHeight() / 2.0;
+        require(screen.mouseClicked(x, y, 0), "Button click not handled: " + text);
+        screen.mouseReleased(x, y, 0);
+    }
+    private static boolean settled() { return ticks - stageTick >= 12 && frames > stageFrame; }
+    private static void move(Stage next) { stage = next; stageTick = ticks; stageFrame = frames; }
+    private static void require(boolean condition, String message) { if (!condition) throw new IllegalStateException(message); }
+    private static String digest(byte[] bytes) throws Exception {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+    }
+
+    private static void capture(String name, String scenario, Stage next, boolean pickerRequired) {
+        captureName = name; captureScenario = scenario; afterCapture = next; capturePicker = pickerRequired;
+        move(Stage.CAPTURE_WAIT);
+    }
+    private static void frame(RenderFrameEvent.Post event) {
+        if (finished) return;
+        frames++;
+        if (stage != Stage.CAPTURE_WAIT || frames <= stageFrame + 2) return;
+        Minecraft minecraft = Minecraft.getInstance();
+        try {
+            require(!capturePicker || minecraft.screen instanceof PickerScreen, "Picker disappeared before original capture");
+            Files.createDirectories(output);
+            Path path = output.resolve(captureName);
+            try (NativeImage image = Screenshot.takeScreenshot(minecraft.getMainRenderTarget())) { image.writeToFile(path); }
+            JsonObject capture = new JsonObject();
+            capture.addProperty("file", phase + "/" + captureName);
+            capture.addProperty("phase", phase);
+            capture.addProperty("scenario", captureScenario);
+            capture.addProperty("originalInGameCapture", true);
+            capture.addProperty("sha256", digest(Files.readAllBytes(path)));
+            capture.addProperty("runId", System.getenv("GITHUB_RUN_ID"));
+            capture.addProperty("harnessCommit", System.getenv("GITHUB_SHA"));
+            capture.addProperty("candidateCommit", System.getenv("EASIER_STARTER_CANDIDATE_COMMIT"));
+            capture.addProperty("jarSha256", System.getProperty("easierstarter.ci.artifactSha256"));
+            capture.addProperty("physicalWidth", minecraft.getWindow().getWidth());
+            capture.addProperty("physicalHeight", minecraft.getWindow().getHeight());
+            capture.addProperty("guiScale", minecraft.getWindow().getGuiScale());
+            if (minecraft.screen instanceof PickerScreen screen) {
+                capture.addProperty("adminPreview", screen.stateForTest().preview());
+                capture.addProperty("selectedEntryId", screen.selectedEntryIdForTest());
+                capture.add("shownDescriptor", GSON.toJsonTree(screen.stateForTest().entries().get(screen.selectedEntryIdForTest())));
+                capture.addProperty("spriteCacheSize", screen.spriteCacheSizeForTest());
+            }
+            CAPTURES.add(capture);
+            move(afterCapture);
+        } catch (Throwable failure) { finish(false, failure); }
+    }
+
+    private static void finish(boolean passed, Throwable failure) {
+        if (finished) return;
+        finished = true;
+        RESULT.addProperty("passed", passed);
+        RESULT.addProperty("grantAcknowledgments", successes);
+        RESULT.addProperty("errorAcknowledgments", errors);
+        RESULT.addProperty("stage", stage.name());
+        RESULT.addProperty("elapsedSeconds", (System.nanoTime() - startedNanos) / 1_000_000_000.0);
+        if (failure != null) {
+            RESULT.addProperty("failure", failure.toString());
+            LOGGER.error("Focused real-client phase failed: {} at {}", phase, stage, failure);
+        }
+        try {
+            Files.createDirectories(output);
+            Files.writeString(output.resolve("result.json"), GSON.toJson(RESULT) + "\n");
+        } catch (Exception e) { LOGGER.error("Cannot write focused client result", e); }
+        Minecraft.getInstance().stop();
+    }
+
+    private enum Stage {
+        WAIT_JOIN, SETUP_WAIT, STALE_WAIT, OPEN_WAIT, SELECT_ALOLA, ALOLA_WAIT, SELECT_GALAR, GALAR_WAIT,
+        SELECT_PALDEA, PALDEA_WAIT, RANDOM_START, RANDOM_WAIT, SAVE_UNCONFIRMED, CONFIRM_OPEN, CONFIRM_PANEL,
+        CONFIRM_CANCEL, CONFIRM_COMMIT, GRANT_WAIT, POST_REPLAY_START, POST_REPLAY_WAIT, ADMIN_OPEN,
+        ADMIN_WAIT, ADMIN_FORM_WAIT, ADMIN_FORGE, ADMIN_FORGE_WAIT, FINISH_WAIT, CAPTURE_WAIT
+    }
+}

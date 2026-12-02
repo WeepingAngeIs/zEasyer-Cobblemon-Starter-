@@ -2,6 +2,16 @@
 
 This document describes the preserved inputs and the hosted checks implemented in this branch. The exact run's JSON/XML reports, source commit and artifact fingerprint establish what passed. A check listed below is implemented coverage, not evidence that it completed successfully in every run. Use the successful run and fingerprint delivered with the test JAR.
 
+## Focused exact-roster and real reconnect continuation
+
+The `[roster-reconnect]` workflow scope reuses the successful beta.2 artifact from run [46731529341](https://github.com/WeepingAngeIs/zEasyer-Cobblemon-Starter-/actions/runs/46731529341), candidate commit `e884239df15756fa7f244754247d358b8fe41634`, SHA-256 `56cec0d118d14cbbcac2d04969c6027b5e27024a2a56729660d659569d9e741c` (107,858 bytes). It does not rebuild that JAR or repeat the completed 76 unit tests, 547 server assertions, or 13 synthetic layout cases. A source gate requires production code/resources and dependency pins to remain unchanged; only CI helpers are compiled on the standard free hosted runner. Other workflow scopes retain the original verification job.
+
+[hosted_reconnect.py](../scripts/hosted_reconnect.py) supplies no custom roster: the actual addon must create its bundled default on a fresh disposable server. It compares that config to the approved source and verifies the complete ordered roster received by the actual client. It uses four fresh client processes for the same disposable player: inspect without granting, reconnect and confirm, reconnect after the pick, then reconnect after a clean dedicated-server restart. The probes observe real login/logout and real TCP payloads; they do not simulate the reconnect by calling the service directly. The third connection also opens the real operator preview after an existing pick.
+
+`easier-starter-roster-reconnect-evidence-<verification-commit>` is the one named artifact for this focused run's original PNGs, per-phase results, source provenance, exact JAR audit and manifest. Each capture identifies both the **candidate commit** and **verification commit/run**. Private replay handoffs, raw player/world data, identity fingerprints, and raw runtime logs are excluded. No headless screenshots or separate visual demo are claimed. The original green run remains the source of the reused headless and synthetic-matrix evidence.
+
+These checks cover the exact already-approved supplied roster, not later private live edits or every externally referenced Unyielding mod. Rendering uses software OpenGL and automated screen inputs, with the packaged production JAR and excluded CI helpers in a NeoForge development launch. Restart coverage is a clean save/stop/start; abrupt host failure is outside this claim. Consult the completed run's reports for pass/fail and captured scenarios.
+
 ## Preserved source
 
 The source is the actual `overrides/config/cobblemon/starters.json` extracted from Anya's supplied Unyielding exports. Both copies are byte-identical. The export version names identify the supplied files; they do not establish a later public release or replace inspection of a deployed instance.
