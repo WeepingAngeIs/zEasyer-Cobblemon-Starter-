@@ -38,7 +38,7 @@ public final class UnyieldingReconnectServer {
         if (!(event.getEntity() instanceof ServerPlayer player) || !"EasierCIBot".equals(player.getGameProfile().getName())) return;
         try {
             String phase = Files.readString(PRIVATE.resolve("current-phase.txt")).trim();
-            require(List.of("before-pick", "choose", "reconnect", "restart", "scale3-confirm").contains(phase), "Unexpected connection phase");
+            require(List.of("before-pick", "choose", "reconnect", "restart", "scale3-confirm", "compact-choice").contains(phase), "Unexpected connection phase");
             if (firstPlayer == null) firstPlayer = player.getUUID();
             require(firstPlayer.equals(player.getUUID()), "Connection changed player identity");
             require(PHASES.put(player.getUUID(), phase) == null, "Concurrent duplicate fixture login");

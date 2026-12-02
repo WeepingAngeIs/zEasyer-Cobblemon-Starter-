@@ -2,6 +2,16 @@
 
 This document describes the preserved inputs and the hosted checks implemented in this branch. The exact run's JSON/XML reports, source commit and artifact fingerprint establish what passed. A check listed below is implemented coverage, not evidence that it completed successfully in every run. Use the successful run and fingerprint delivered with the test JAR.
 
+## Normal compact keyboard choice (unchanged beta.3)
+
+The `[compact-choice]` scope targets the previously uncovered **normal final choice at 640×480, GUI scale 2, using keyboard navigation**. Earlier beta.2 compact coverage exercised synthetic-roster browsing; the beta.3 confirmation fix was verified at 1280×720, scale 3. Those passes remain at their original runs and are skipped here.
+
+This scope reuses the exact beta.3 artifact from [run 46851644681](https://github.com/WeepingAngeIs/zEasyer-Cobblemon-Starter-/actions/runs/46851644681), candidate `9759456e1c996e4e593c6b1dbf7fa60e58d09750`, SHA-256 `8f8dccae610914267376db6fa0dedc04d2ef454a15c9b2d2cf3ce9beabceaf34` (108,594 bytes). A source gate requires every production source/resource and dependency pin to remain unchanged. CI helpers and launcher classes are compiled on the standard free hosted runner, then loose production outputs are excluded from the actual runtime. The distributable JAR is not rebuilt.
+
+One fresh actual client connects to the approved disposable dedicated server, resizes the native window to 640×480, and uses GUI scale 2. The addon creates its exact bundled 16-group/153-entry roster. **Right Arrow** moves from the original first Kanto entry, Voltorb, to the original second entry, **Cubone level 10**. **Enter** opens confirmation, whose safe default focus must be Back; **Tab** moves focus to the actual Confirm choice button; the final **Enter** grants once. Inputs call the actual rendered screen's `keyPressed` path. This is automated game input, not a physical-keyboard test. The probe does not set focus or grant directly.
+
+The compact geometry must exercise the wrapped full warning and vertically stacked buttons with the native starter reminder still visible. The server's committed receipt and actual party identity must match the inspected Cubone; browsing and focus changes must grant nothing. Three original captures (selected preview, keyboard-focused confirmation, and actual post-grant party), key/focus records, and artifact/source fingerprints go into the single `easier-starter-compact-choice-evidence-<verification-commit>` artifact. A listed assertion is implemented coverage, not a completed pass; use that run's result. No Random, cancellation, reconnect/restart, headless or broad matrix sequence is rerun.
+
 ## Confirmation warning clearance (beta.3)
 
 Original [run 46848517309](https://github.com/WeepingAngeIs/zEasyer-Cobblemon-Starter-/actions/runs/46848517309) passed the scale-3 first-pick path but its untouched screenshot exposed Cobblemon's persistent starter reminder overlapping part of the confirmation warning. The beta.3 change reserves the native reminder's complete right-hand column, uses the same card geometry for drawing and button placement, wraps the complete warning, and stacks the buttons when needed. It leaves Cobblemon's reminder, roster, eligibility, inspection and grant behavior unchanged.

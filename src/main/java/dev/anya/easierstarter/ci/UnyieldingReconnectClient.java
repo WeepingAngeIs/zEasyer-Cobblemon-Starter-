@@ -45,8 +45,10 @@ public final class UnyieldingReconnectClient {
     private static final JsonArray CAPTURES = new JsonArray();
     private static final JsonArray MESSAGES = new JsonArray();
     private static final JsonArray CLICK_HITS = new JsonArray();
+    private static final JsonArray KEY_INPUTS = new JsonArray();
     private static final String SCALE3 = "scale3-confirm";
     private static final boolean CLEARANCE = "1".equals(System.getenv("EASIER_STARTER_CONFIRMATION_CLEARANCE"));
+    private static final boolean COMPACT = "1".equals(System.getenv("EASIER_STARTER_COMPACT_CHOICE"));
     private static String phase;
     private static Path output;
     private static Path privateState;
@@ -73,12 +75,15 @@ public final class UnyieldingReconnectClient {
 
     public static void initialize() {
         phase = System.getenv("EASIER_STARTER_RECONNECT_PHASE");
-        require(List.of("before-pick", "choose", "reconnect", "restart", SCALE3).contains(phase), "Unknown focused client phase");
+        require(List.of("before-pick", "choose", "reconnect", "restart", SCALE3, "compact-choice").contains(phase), "Unknown focused client phase");
+        require(!COMPACT || "compact-choice".equals(phase) && !CLEARANCE, "Compact choice fixture mode is ambiguous");
         output = Path.of(System.getenv("EASIER_STARTER_RECONNECT_EVIDENCE")).resolve(phase);
         privateState = Path.of(System.getenv("EASIER_STARTER_RECONNECT_PRIVATE"));
         startedNanos = System.nanoTime();
         RESULT.addProperty("phase", phase);
-        RESULT.addProperty("scope", CLEARANCE
+        RESULT.addProperty("scope", COMPACT
+                ? "Unchanged packaged beta.3; actual 640x480 GUI-scale-2 client, native window resize, normal Cubone choice using Screen.keyPressed Right/Enter/Tab/Enter over real loopback TCP"
+                : CLEARANCE
                 ? "Exact new packaged candidate; actual rendered GUI scale 3 client, visible Cobblemon reminder, full confirmation warning, real Back and Confirm choice screen clicks"
                 : phase.equals(SCALE3)
                 ? "One actual rendered client over real loopback TCP; manual first pick and Escape-canceled final confirmation at GUI scale 3 using unchanged packaged beta.2"
@@ -93,6 +98,7 @@ public final class UnyieldingReconnectClient {
         RESULT.add("captures", CAPTURES);
         RESULT.add("messages", MESSAGES);
         if (phase.equals(SCALE3)) RESULT.add("actualScreenClickHits", CLICK_HITS);
+        if (COMPACT) RESULT.add("actualScreenKeyInputs", KEY_INPUTS);
         Consumer<PickerState> receiver = StarterNetwork.clientReceiver;
         StarterNetwork.clientReceiver = state -> {
             if (state != null) {
@@ -121,13 +127,14 @@ public final class UnyieldingReconnectClient {
                     if (minecraft.player == null || minecraft.level == null || minecraft.getConnection() == null) return;
                     joinedNanos = System.nanoTime();
                     minecraft.options.pauseOnLostFocus = false;
+                    if (COMPACT) GLFW.glfwSetWindowSize(minecraft.getWindow().getWindow(), 640, 480);
                     minecraft.options.guiScale().set(phase.equals(SCALE3) ? 3 : 2);
                     minecraft.resizeDisplay();
                     move(Stage.SETUP_WAIT);
                 }
                 case SETUP_WAIT -> {
                     // The focused screenshot waits for ordinary join toasts; no toast or chat content is edited.
-                    if (!settled() || party() == null || ticks - stageTick < (phase.equals(SCALE3) ? 240 : 30)) return;
+                    if (!settled() || party() == null || ticks - stageTick < (phase.equals(SCALE3) || COMPACT ? 240 : 30)) return;
                     RESULT.add("packagedArtifact", GSON.toJsonTree(PackagedArtifactEvidence.verify()));
                     try (var stream = EasierStarter.class.getResourceAsStream("/presets/unyielding.json")) {
                         require(stream != null, "Bundled preset missing");
@@ -135,12 +142,12 @@ public final class UnyieldingReconnectClient {
                     }
                     require(expectedRoster.regions().size() == 16 && expectedRoster.regions().stream()
                             .mapToInt(region -> region.entries().size()).sum() == 153, "Unexpected bundled roster size");
-                    require(minecraft.getWindow().getWidth() == 1280 && minecraft.getWindow().getHeight() == 720
+                    require(minecraft.getWindow().getWidth() == (COMPACT ? 640 : 1280) && minecraft.getWindow().getHeight() == (COMPACT ? 480 : 720)
                             && minecraft.getWindow().getGuiScale() == (phase.equals(SCALE3) ? 3.0 : 2.0), "Focused fixture resolution or GUI scale changed");
                     RESULT.addProperty("effectiveGuiScale", minecraft.getWindow().getGuiScale());
                     RESULT.addProperty("physicalWidth", minecraft.getWindow().getWidth());
                     RESULT.addProperty("physicalHeight", minecraft.getWindow().getHeight());
-                    if (phase.equals("before-pick") || phase.equals(SCALE3)) {
+                    if (phase.equals("before-pick") || phase.equals(SCALE3) || COMPACT) {
                         noGrant("first full-roster opening");
                         command("easierstarter");
                         move(Stage.OPEN_WAIT);
@@ -169,7 +176,15 @@ public final class UnyieldingReconnectClient {
                     verifyRoster(screen);
                     require(!screen.stateForTest().preview(), "Expected eligible player session");
                     noGrant("browsing the exact source roster");
-                    if (phase.equals(SCALE3)) {
+                    if (COMPACT) {
+                        require("kanto-voltorb".equals(screen.selectedEntryIdForTest()), "Normal source opening changed");
+                        require("kanto-cubone".equals(expectedRoster.regions().getFirst().entries().get(1).id())
+                                && "Cubone level=10".equals(expectedRoster.regions().getFirst().entries().get(1).properties()),
+                                "Exact second Kanto source entry changed");
+                        pressKey(screen, GLFW.GLFW_KEY_RIGHT, "RIGHT");
+                        require("kanto-cubone".equals(screen.selectedEntryIdForTest()), "Right Arrow did not choose the next stable source entry");
+                        move(Stage.COMPACT_NAMED_WAIT);
+                    } else if (phase.equals(SCALE3)) {
                         selectByUi("region-galar", "galar-zorua-hisuian");
                         move(Stage.SCALE3_NAMED_WAIT);
                     } else if (phase.equals("before-pick")) {
@@ -181,6 +196,19 @@ public final class UnyieldingReconnectClient {
                         RESULT.addProperty("freshSessionAfterRealReconnect", true);
                         move(Stage.RANDOM_START);
                     }
+                }
+                case COMPACT_NAMED_WAIT -> {
+                    PickerScreen screen = picker();
+                    if (!settled() || !ready(screen)) return;
+                    confirmedState = screen.stateForTest();
+                    confirmedView = confirmedState.entries().get(screen.selectedEntryIdForTest());
+                    require("kanto-cubone".equals(confirmedView.id()) && "cobblemon:cubone".equals(confirmedView.speciesId())
+                            && confirmedView.level() == 10 && screen.modelViewForTest().equals(confirmedView),
+                            "Compact keyboard selection/inspection/model disagree");
+                    noGrant("browsing the normal compact keyboard choice");
+                    RESULT.addProperty("selectionMethod", "Right Arrow chooses the second original Kanto entry; Enter opens confirmation; Tab focuses Confirm choice; Enter commits");
+                    RESULT.add("namedChoice", GSON.toJsonTree(confirmedView));
+                    capture("compact-selected.png", "Unchanged beta.3: normal Cubone level-10 preview after Right Arrow at 640x480, GUI scale 2; no grant", Stage.CONFIRM_OPEN, true);
                 }
                 case SCALE3_NAMED_WAIT -> {
                     PickerScreen screen = picker();
@@ -252,17 +280,37 @@ public final class UnyieldingReconnectClient {
                     finish(true, null);
                 }
                 case CONFIRM_OPEN -> {
-                    clickButton(picker(), "Confirm");
+                    if (COMPACT) {
+                        require(picker().getFocused() == null, "Keyboard browsing unexpectedly retained a widget focus");
+                        pressKey(picker(), GLFW.GLFW_KEY_ENTER, "ENTER_OPEN");
+                        require("Back".equals(focusedName(picker())), "Opening confirmation did not default to Back");
+                        RESULT.addProperty("confirmationDefaultedToBack", true);
+                        pressKey(picker(), GLFW.GLFW_KEY_TAB, "TAB");
+                        require("Confirm choice".equals(focusedName(picker())), "Tab did not focus the actual final confirmation button");
+                        RESULT.addProperty("tabFocusedFinalConfirmation", true);
+                    } else clickButton(picker(), "Confirm");
                     require(Boolean.TRUE.equals(field(picker(), "confirming")), "Confirm did not open the final panel");
                     noGrant("opening confirmation");
                     move(Stage.CONFIRM_PANEL);
                 }
                 case CONFIRM_PANEL -> {
                     if (!settled()) return;
-                    capture(phase.equals(SCALE3) ? "scale3-confirmation.png" : "source-confirmation.png",
-                            CLEARANCE ? "Unobstructed complete warning and both real buttons beside the visible Cobblemon starter reminder, GUI scale 3 at 1280x720"
+                    capture(COMPACT ? "compact-keyboard-confirmation.png" : phase.equals(SCALE3) ? "scale3-confirmation.png" : "source-confirmation.png",
+                            COMPACT ? "640x480 GUI-scale-2 wrapped warning and stacked buttons; native reminder visible; Tab focused Confirm choice before Enter"
+                                    : CLEARANCE ? "Unobstructed complete warning and both real buttons beside the visible Cobblemon starter reminder, GUI scale 3 at 1280x720"
                                     : phase.equals(SCALE3) ? "Visible final confirmation and hitboxes at GUI scale 3 before Escape cancellation"
-                                    : "Explicit confirmation of the source-roster Random result after a real reconnect", Stage.CONFIRM_CANCEL, true);
+                                    : "Explicit confirmation of the source-roster Random result after a real reconnect", COMPACT ? Stage.COMPACT_KEY_COMMIT : Stage.CONFIRM_CANCEL, true);
+                }
+                case COMPACT_KEY_COMMIT -> {
+                    verifyConfirmationClearance(picker());
+                    noGrant("reading the normal compact warning and moving keyboard focus");
+                    require("Confirm choice".equals(focusedName(picker())), "Final focus changed before keyboard confirmation");
+                    require(confirmedView.id().equals(picker().selectedEntryIdForTest())
+                            && confirmedState.inspectionToken().equals(picker().stateForTest().inspectionToken()),
+                            "Keyboard focus navigation changed the inspected candidate");
+                    pressKey(picker(), GLFW.GLFW_KEY_ENTER, "ENTER_CONFIRM");
+                    RESULT.addProperty("keyboardFinalConfirmationSentOnce", true);
+                    move(Stage.GRANT_WAIT);
                 }
                 case CONFIRM_CANCEL -> {
                     if (phase.equals(SCALE3)) {
@@ -318,9 +366,10 @@ public final class UnyieldingReconnectClient {
                     granted.addProperty("pokemonUuid", pokemon.getUuid().toString());
                     writePrivate("granted.json", granted);
                     verifyGrantedParty(granted);
-                    RESULT.addProperty(phase.equals(SCALE3) ? "namedCandidateGrantedExactlyOnce" : "visibleRandomCandidateGrantedExactlyOnce", true);
-                    capture(phase.equals(SCALE3) ? "scale3-after-confirm.png" : "source-after-confirm.png",
-                            phase.equals(SCALE3) ? "Reopened confirmation granted the same Hisuian Zorua once at GUI scale 3; picker closed and party synchronized"
+                    RESULT.addProperty(phase.equals(SCALE3) || COMPACT ? "namedCandidateGrantedExactlyOnce" : "visibleRandomCandidateGrantedExactlyOnce", true);
+                    capture(COMPACT ? "compact-after-confirm.png" : phase.equals(SCALE3) ? "scale3-after-confirm.png" : "source-after-confirm.png",
+                            COMPACT ? "Normal keyboard confirmation closed the compact picker and synchronized one exact inspected Cubone level 10"
+                                    : phase.equals(SCALE3) ? "Reopened confirmation granted the same Hisuian Zorua once at GUI scale 3; picker closed and party synchronized"
                                     : "Picker closed after the confirmed full-roster Random choice; actual party and receipt checked separately", Stage.FINISH_WAIT, false);
                 }
                 case POST_REPLAY_START -> {
@@ -479,7 +528,7 @@ public final class UnyieldingReconnectClient {
                 && pokemon.getAspects().containsAll(expected.aspects()), "Reconnect changed the existing starter identity or appearance");
         RESULT.addProperty("partyCount", 1);
         RESULT.add("retainedStarter", GSON.toJsonTree(expected));
-        RESULT.addProperty(phase.equals(SCALE3) ? "confirmedCandidateIdentityAndAppearanceMatched" : "existingStarterIdentityAndAppearancePreserved", true);
+        RESULT.addProperty(phase.equals(SCALE3) || COMPACT ? "confirmedCandidateIdentityAndAppearanceMatched" : "existingStarterIdentityAndAppearancePreserved", true);
         Files.createDirectories(privateState);
         Files.writeString(privateState.resolve("client-identity-" + phase + ".txt"), digest(pokemon.getUuid().toString().getBytes(StandardCharsets.UTF_8)));
     }
@@ -575,7 +624,34 @@ public final class UnyieldingReconnectClient {
         evidence.add("warningLines", warningLines);
         evidence.addProperty("completeWarningUnobstructed", true);
         evidence.addProperty("bothButtonLabelsAndHitboxesUnobstructed", true);
+        if (COMPACT) {
+            Button yes = findButton(screen, "Confirm choice"), back = findButton(screen, "Back");
+            require(lines.size() > 1, "Compact check did not reach wrapped-warning layout");
+            require(yes.getX() == back.getX() && yes.getWidth() == back.getWidth()
+                            && back.getY() >= yes.getY() + yes.getHeight() + 6,
+                    "Compact check did not reach distinct stacked buttons");
+            evidence.addProperty("warningWrappedWithoutTruncation", true);
+            evidence.addProperty("buttonsStackedWithoutOverlap", true);
+            evidence.addProperty("focusedButton", focusedName(screen));
+        }
         RESULT.add("confirmationClearance", evidence);
+    }
+
+    private static String focusedName(PickerScreen screen) {
+        return screen.getFocused() instanceof Button button ? button.getMessage().getString() : "none";
+    }
+    private static void pressKey(PickerScreen screen, int key, String action) {
+        require(COMPACT, "Unexpected compact keyboard input in another scope");
+        JsonObject input = new JsonObject();
+        input.addProperty("action", action);
+        input.addProperty("focusBefore", focusedName(screen));
+        input.addProperty("selectedBefore", screen.selectedEntryIdForTest());
+        require(screen.keyPressed(key, 0, 0), "Actual screen did not handle keyboard input: " + action);
+        input.addProperty("focusAfter", focusedName(screen));
+        input.addProperty("selectedAfter", screen.selectedEntryIdForTest());
+        input.addProperty("handledByActualScreen", true);
+        input.addProperty("guiScale", Minecraft.getInstance().getWindow().getGuiScale());
+        KEY_INPUTS.add(input);
     }
 
     private static Button findButton(PickerScreen screen, String text) {
@@ -627,7 +703,7 @@ public final class UnyieldingReconnectClient {
         Minecraft minecraft = Minecraft.getInstance();
         try {
             require(!capturePicker || minecraft.screen instanceof PickerScreen, "Picker disappeared before original capture");
-            if (CLEARANCE && minecraft.screen instanceof PickerScreen screen && Boolean.TRUE.equals(field(screen, "confirming")))
+            if ((CLEARANCE || COMPACT) && minecraft.screen instanceof PickerScreen screen && Boolean.TRUE.equals(field(screen, "confirming")))
                 verifyConfirmationClearance(screen);
             Files.createDirectories(output);
             Path path = output.resolve(captureName);
@@ -650,7 +726,7 @@ public final class UnyieldingReconnectClient {
                 capture.addProperty("selectedEntryId", screen.selectedEntryIdForTest());
                 capture.add("shownDescriptor", GSON.toJsonTree(screen.stateForTest().entries().get(screen.selectedEntryIdForTest())));
                 capture.addProperty("spriteCacheSize", screen.spriteCacheSizeForTest());
-                if (CLEARANCE && Boolean.TRUE.equals(field(screen, "confirming")))
+                if ((CLEARANCE || COMPACT) && Boolean.TRUE.equals(field(screen, "confirming")))
                     capture.add("confirmationClearance", RESULT.getAsJsonObject("confirmationClearance").deepCopy());
             }
             CAPTURES.add(capture);
@@ -680,7 +756,7 @@ public final class UnyieldingReconnectClient {
     private enum Stage {
         WAIT_JOIN, SETUP_WAIT, STALE_WAIT, OPEN_WAIT, SELECT_ALOLA, ALOLA_WAIT, SELECT_GALAR, GALAR_WAIT,
         SELECT_PALDEA, PALDEA_WAIT, RANDOM_START, RANDOM_WAIT, SAVE_UNCONFIRMED, CONFIRM_OPEN, CONFIRM_PANEL,
-        CONFIRM_CANCEL, SCALE3_NAMED_WAIT, SCALE3_CANCEL_SETTLE, CONFIRM_COMMIT, CONFIRM_REOPEN_WAIT, GRANT_WAIT, POST_REPLAY_START, POST_REPLAY_WAIT, ADMIN_OPEN,
+        CONFIRM_CANCEL, SCALE3_NAMED_WAIT, SCALE3_CANCEL_SETTLE, COMPACT_NAMED_WAIT, COMPACT_KEY_COMMIT, CONFIRM_COMMIT, CONFIRM_REOPEN_WAIT, GRANT_WAIT, POST_REPLAY_START, POST_REPLAY_WAIT, ADMIN_OPEN,
         ADMIN_WAIT, ADMIN_FORM_WAIT, ADMIN_FORGE, ADMIN_FORGE_WAIT, FINISH_WAIT, CAPTURE_WAIT
     }
 }

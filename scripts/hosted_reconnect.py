@@ -21,6 +21,9 @@ if os.environ.get("EASIER_STARTER_FIRST_PICK_SCALE") not in (None, "3"):
     raise SystemExit("Only the approved focused GUI scale 3 case is supported.")
 FOCUSED_SCALE3 = os.environ.get("EASIER_STARTER_FIRST_PICK_SCALE") == "3"
 CLEARANCE = os.environ.get("EASIER_STARTER_CONFIRMATION_CLEARANCE") == "1"
+COMPACT = os.environ.get("EASIER_STARTER_COMPACT_CHOICE") == "1"
+if COMPACT and (FOCUSED_SCALE3 or CLEARANCE):
+    raise SystemExit("The compact keyboard choice must run alone, without the passed scale-3 case.")
 if CLEARANCE and not FOCUSED_SCALE3:
     raise SystemExit("Confirmation clearance must use the approved GUI scale 3 fixture.")
 
@@ -29,7 +32,7 @@ server_dir = root / "runs/server"
 client_dir = root / "runs/client"
 server_dir.mkdir(parents=True, exist_ok=True)
 client_dir.mkdir(parents=True, exist_ok=True)
-client_evidence_dir = root / ("build/confirmation-clearance-evidence" if CLEARANCE else
+client_evidence_dir = root / ("build/compact-choice-evidence" if COMPACT else "build/confirmation-clearance-evidence" if CLEARANCE else
                               "build/first-pick-scale-evidence" if FOCUSED_SCALE3 else "build/unyielding-reconnect-evidence")
 client_evidence_dir.mkdir(parents=True, exist_ok=True)
 
@@ -187,11 +190,11 @@ audit_path = client_evidence_dir / "packaged-artifact-inputs.json"
 audit_path.write_text(json.dumps(artifact_audit, indent=2) + "\n")
 print(f"Testing exact packaged addon: {artifact.name} SHA-256 {artifact_hash}", flush=True)
 
-CANDIDATE_COMMIT = os.environ["GITHUB_SHA"] if CLEARANCE else "e884239df15756fa7f244754247d358b8fe41634"
-BASELINE_RUN = "46731529341"
+CANDIDATE_COMMIT = "9759456e1c996e4e593c6b1dbf7fa60e58d09750" if COMPACT else os.environ["GITHUB_SHA"] if CLEARANCE else "e884239df15756fa7f244754247d358b8fe41634"
+BASELINE_RUN = "46851644681" if COMPACT else "46731529341"
 CANDIDATE_BUILD_RUN = os.environ["GITHUB_RUN_ID"] if CLEARANCE else BASELINE_RUN
 candidate_comparison = json.loads((root / "build/confirmation-clearance-input.json").read_text()) if CLEARANCE else None
-EXPECTED_JAR = candidate_comparison["sha256"] if CLEARANCE else "56cec0d118d14cbbcac2d04969c6027b5e27024a2a56729660d659569d9e741c"
+EXPECTED_JAR = "8f8dccae610914267376db6fa0dedc04d2ef454a15c9b2d2cf3ce9beabceaf34" if COMPACT else candidate_comparison["sha256"] if CLEARANCE else "56cec0d118d14cbbcac2d04969c6027b5e27024a2a56729660d659569d9e741c"
 EXPECTED_SOURCE = "591835a82ae1bfdc72ef8e07292eae6ea82cd9cd2c2f5971bc41263907d24e6d"
 if CLEARANCE:
     require(candidate_comparison["commit"] == CANDIDATE_COMMIT
@@ -202,7 +205,9 @@ if CLEARANCE:
             "New candidate comparison does not match this exact hosted build")
     (client_evidence_dir / "candidate-comparison.json").write_text(json.dumps(candidate_comparison, indent=2) + "\n")
 else:
-    require(artifact.stat().st_size == 107858, "Previously green beta.2 artifact size changed")
+    require(artifact.stat().st_size == (108594 if COMPACT else 107858), "Previously green candidate artifact size changed")
+    if COMPACT:
+        require(artifact.name == "Easier-Cobblemon-Starter-0.1.0-beta.3.jar", "Compact choice must use exact beta.3")
 require(artifact_hash == EXPECTED_JAR, "Focused verification must use the exact fingerprinted candidate")
 source_path = root / "evidence/source/starters.json"
 require(sha256(source_path) == EXPECTED_SOURCE, "Approved source config bytes changed")
@@ -321,7 +326,7 @@ def await_json(path, seconds=30):
 
 try:
     start_server()
-    for phase in (("scale3-confirm",) if FOCUSED_SCALE3 else ("before-pick", "choose", "reconnect", "restart")):
+    for phase in (("compact-choice",) if COMPACT else ("scale3-confirm",) if FOCUSED_SCALE3 else ("before-pick", "choose", "reconnect", "restart")):
         if phase == "reconnect":
             # Operator preview runs only on the disposable fixture, after its one legitimate starter pick.
             server.stdin.write("op EasierCIBot\n")
@@ -369,6 +374,37 @@ try:
                         and client_report["freshSessionAfterRealReconnect"] is True
                         and client_report["visibleRandomCandidateGrantedExactlyOnce"] is True,
                         "Pre-grant reconnect or source-roster confirmation coverage missing")
+            elif phase == "compact-choice":
+                require(client_report["effectiveGuiScale"] == 2
+                        and client_report["physicalWidth"] == 640 and client_report["physicalHeight"] == 480
+                        and client_report["confirmationDefaultedToBack"] is True
+                        and client_report["tabFocusedFinalConfirmation"] is True
+                        and client_report["keyboardFinalConfirmationSentOnce"] is True
+                        and client_report["namedCandidateGrantedExactlyOnce"] is True
+                        and client_report["confirmedCandidateIdentityAndAppearanceMatched"] is True
+                        and client_report["grantAcknowledgments"] == 1 and client_report["errorAcknowledgments"] == 0,
+                        "Compact normal keyboard choice did not complete")
+                require(server_report["entryId"] == "kanto-cubone" and server_report["sourceProperties"] == "Cubone level=10"
+                        and server_report["species"] == "cobblemon:cubone" and server_report["level"] == 10
+                        and server_report["form"] == client_report["namedChoice"]["formName"]
+                        and server_report["receiptState"] == "COMMITTED",
+                        "Compact grant differs from its preserved normal source entry")
+                keys = client_report["actualScreenKeyInputs"]
+                require([key["action"] for key in keys] == ["RIGHT", "ENTER_OPEN", "TAB", "ENTER_CONFIRM"]
+                        and all(key["handledByActualScreen"] is True and key["guiScale"] == 2 for key in keys)
+                        and keys[0]["selectedBefore"] == "kanto-voltorb" and keys[0]["selectedAfter"] == "kanto-cubone"
+                        and keys[1]["focusAfter"] == "Back" and keys[2]["focusAfter"] == "Confirm choice"
+                        and keys[3]["focusBefore"] == "Confirm choice",
+                        "Normal keyboard path bypassed actual screen navigation or focus")
+                clearance = client_report["confirmationClearance"]
+                require(clearance["nativeReminderVisibleAndUnmodified"] is True
+                        and clearance["completeWarningUnobstructed"] is True
+                        and clearance["bothButtonLabelsAndHitboxesUnobstructed"] is True
+                        and clearance["warningWrappedWithoutTruncation"] is True
+                        and clearance["buttonsStackedWithoutOverlap"] is True,
+                        "Compact wrapped warning and stacked confirmation controls were not verified")
+                require(not any(message["status"] == "random_offer" for message in client_report["messages"]),
+                        "Normal compact choice unexpectedly used Random")
             elif phase == "scale3-confirm":
                 require(client_report["effectiveGuiScale"] == 3
                         and client_report["confirmationBackDidNotGrant" if CLEARANCE else "confirmationEscapeDidNotGrant"] is True
@@ -418,8 +454,8 @@ try:
                         "serverProcess": server_report["serverProcess"]})
         print(f"Passed real connection {phase}: actual party count {server_report['partyCount']}; original captures {len(client_report['captures'])}.", flush=True)
     stop_server()
-    require(len(captures) == (4 if FOCUSED_SCALE3 else 11), "Focused original screenshots incomplete")
-    require([item["connectionOrdinal"] for item in reports] == ([1] if FOCUSED_SCALE3 else [1, 2, 3, 1]), "Real server login sequence changed")
+    require(len(captures) == (3 if COMPACT else 4 if FOCUSED_SCALE3 else 11), "Focused original screenshots incomplete")
+    require([item["connectionOrdinal"] for item in reports] == ([1] if FOCUSED_SCALE3 or COMPACT else [1, 2, 3, 1]), "Real server login sequence changed")
     verification = {
         "passed": True, "file": artifact.name, "sha256": artifact_hash, "bytes": artifact.stat().st_size,
         "candidateCommit": CANDIDATE_COMMIT, "candidateBuildRun": CANDIDATE_BUILD_RUN,
@@ -435,7 +471,19 @@ try:
                    "Software OpenGL and automated screen inputs", "NeoForge development launcher with packaged production JAR and excluded CI helpers",
                    "Abrupt host power loss is not claimed"]
     }
-    if FOCUSED_SCALE3:
+    if COMPACT:
+        verification.update({
+            "scope": "One new normal starter choice at 640x480, GUI scale 2, through actual Screen.keyPressed Right/Enter/Tab/Enter; wrapped warning and stacked confirmation buttons",
+            "guiScale": 2, "physicalWidth": 640, "physicalHeight": 480,
+            "confirmedEntryId": "kanto-cubone", "sourceProperties": "Cubone level=10",
+            "species": "cobblemon:cubone", "form": client_report["namedChoice"]["formName"], "level": 10,
+            "normalKeyboardChoiceGrantedExactlyOnce": True, "keyboardFocusNavigationVerified": True,
+            "wrappedWarningAndStackedButtonsUnobstructed": True, "nativeReminderVisibleAndUnmodified": True,
+            "candidateJarRebuilt": False, "productionSourceUnchangedFromCandidate": True,
+            "reusedRosterRestartRun": "https://github.com/WeepingAngeIs/zEasyer-Cobblemon-Starter-/actions/runs/46833123125",
+            "reusedWithoutRerun": "Same beta.3 candidate's 1280x720 scale-3 fix and mouse-confirmation pass: run 46851644681. Earlier beta.2 roster/restart, Escape and headless/synthetic suites remain prior evidence and are not repeated.",
+        })
+    elif FOCUSED_SCALE3:
         verification.update({
             "scope": ("New confirmation layout at GUI scale 3: native reminder remains visible, complete warning is clear, actual Back and Confirm choice clicks"
                       if CLEARANCE else "One previously uncovered first-pick edge: GUI scale 3 manual regional-form confirmation, canceled with Escape then reopened and committed"),
@@ -459,12 +507,20 @@ try:
                              "postGrantReconnectProtected": True, "cleanServerRestartProtected": True, "actualAdminPreviewReadOnly": True})
     (client_evidence_dir / "verification.json").write_text(json.dumps(verification, indent=2) + "\n")
     manifest = dict(verification, run="https://github.com/WeepingAngeIs/zEasyer-Cobblemon-Starter-/actions/runs/" + os.environ["GITHUB_RUN_ID"],
-                    namedEvidenceArtifact=("easier-starter-confirmation-clearance-evidence-" if CLEARANCE else
+                    namedEvidenceArtifact=("easier-starter-compact-choice-evidence-" if COMPACT else "easier-starter-confirmation-clearance-evidence-" if CLEARANCE else
                                            "easier-starter-first-pick-scale-evidence-" if FOCUSED_SCALE3 else "easier-starter-roster-reconnect-evidence-") + os.environ["GITHUB_SHA"],
                     separateVisualDemo=False, syntheticRoster=False, originalCaptures=captures, phases=reports,
                     privacy="Original screenshots and structured results only; private handoff tokens, player/world saves, identity fingerprints and raw logs excluded")
     (client_evidence_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     scenario_description = (
+        ("One fresh actual Minecraft client reuses the exact unchanged beta.3 JAR, natively resizes to 640x480 "
+         "and uses GUI scale 2. Right Arrow selects the original second Kanto entry, Cubone level 10; Enter "
+         "opens normal confirmation with Back focused by default; Tab moves focus to Confirm choice; Enter "
+         "commits once. Inputs use the actual rendered Screen.keyPressed route, not hardware keyboard automation. "
+         "The native reminder stays visible. The complete wrapped warning, stacked button labels and rectangles "
+         "must be unobstructed. Actual client/server identity and the committed receipt must match the inspection. "
+         "The 1280x720 scale-3 case and earlier suites are skipped. Production source is unchanged and the candidate JAR is not rebuilt.\n\n")
+        if COMPACT else
         ("One fresh actual Minecraft client uses the exact new beta.3 JAR at GUI scale 3, 1280x720. "
          "The native Cobblemon starter reminder stays attached, rendered and visible. The complete one-time warning, "
          "button labels and actual button rectangles must stay outside its entire right-hand column. "
@@ -488,7 +544,8 @@ try:
         "and the same party Pokemon/committed receipt after clean restart.\n\n"
     )
     (client_evidence_dir / "README.txt").write_text(
-        ("EASIER STARTER — CONFIRMATION CLEARANCE / GUI SCALE 3 EVIDENCE\n\n" if CLEARANCE else
+        ("EASIER STARTER — NORMAL COMPACT KEYBOARD CHOICE EVIDENCE\n\n" if COMPACT else
+         "EASIER STARTER — CONFIRMATION CLEARANCE / GUI SCALE 3 EVIDENCE\n\n" if CLEARANCE else
          "EASIER STARTER — FIRST PICK / GUI SCALE 3 EVIDENCE\n\n" if FOCUSED_SCALE3 else "EASIER STARTER — EXACT SUPPLIED ROSTER / REAL RECONNECT EVIDENCE\n\n")
         + "Run: " + manifest["run"] + "\nVerification commit: " + os.environ["GITHUB_SHA"]
         + "\nCandidate commit: " + CANDIDATE_COMMIT + "\nCandidate build run: " + CANDIDATE_BUILD_RUN
@@ -501,7 +558,8 @@ try:
         + "\n".join(capture["file"] + " — " + capture["scenario"] for capture in captures) + "\n")
     artifact_audit["verifiedRealClientConnections"] = len(reports)
     artifact_audit["verifiedServerProcesses"] = server_processes
-    print("Focused GUI scale 3 confirmation clearance and actual button clicks passed." if CLEARANCE else
+    print("Normal compact keyboard starter choice passed on the unchanged beta.3 JAR." if COMPACT else
+          "Focused GUI scale 3 confirmation clearance and actual button clicks passed." if CLEARANCE else
           "Focused GUI scale 3 first-pick confirmation passed." if FOCUSED_SCALE3 else "Exact source roster and all real reconnect/restart checks passed.", flush=True)
 finally:
     if client is not None and client.poll() is None:

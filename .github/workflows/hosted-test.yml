@@ -9,7 +9,7 @@ on:
         required: true
         default: 'full'
         type: choice
-        options: [full, roster-reconnect, first-pick-scale, confirmation-clearance]
+        options: [full, roster-reconnect, first-pick-scale, confirmation-clearance, compact-choice]
 permissions:
   contents: read
   actions: read
@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   verify:
-    if: ${{ !contains(github.event.head_commit.message, '[roster-reconnect]') && !contains(github.event.head_commit.message, '[first-pick-scale]') && !contains(github.event.head_commit.message, '[confirmation-clearance]') && inputs.scope != 'roster-reconnect' && inputs.scope != 'first-pick-scale' && inputs.scope != 'confirmation-clearance' }}
+    if: ${{ !contains(github.event.head_commit.message, '[roster-reconnect]') && !contains(github.event.head_commit.message, '[first-pick-scale]') && !contains(github.event.head_commit.message, '[confirmation-clearance]') && !contains(github.event.head_commit.message, '[compact-choice]') && inputs.scope != 'roster-reconnect' && inputs.scope != 'first-pick-scale' && inputs.scope != 'confirmation-clearance' && inputs.scope != 'compact-choice' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -326,5 +326,82 @@ jobs:
         with:
           name: easier-starter-confirmation-clearance-evidence-${{ github.sha }}
           path: build/confirmation-clearance-evidence/
+          if-no-files-found: warn
+          retention-days: 30
+  compact-choice:
+    if: ${{ contains(github.event.head_commit.message, '[compact-choice]') || inputs.scope == 'compact-choice' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Require unchanged beta.3 production source, roster and dependency pins
+        run: >-
+          git diff --exit-code 9759456e1c996e4e593c6b1dbf7fa60e58d09750 HEAD --
+          src/main/java src/main/resources build.gradle settings.gradle gradle.properties
+          ':!src/main/java/dev/anya/easierstarter/ci'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.2.1'
+          cache-read-only: false
+      - name: Reuse the exact green beta.3 candidate
+        uses: actions/download-artifact@v4
+        with:
+          name: easier-starter-confirmation-clearance-tested-9759456e1c996e4e593c6b1dbf7fa60e58d09750
+          run-id: 46851644681
+          github-token: ${{ github.token }}
+          path: build/baseline-input
+      - name: Verify the reused beta.3 artifact and original receipt
+        shell: python
+        run: |
+          import pathlib, hashlib, json, shutil
+          root=pathlib.Path('build/baseline-input')
+          jars=list(root.rglob('Easier-Cobblemon-Starter-0.1.0-beta.3.jar'))
+          assert len(jars)==1,jars
+          jar=jars[0]
+          digest=hashlib.file_digest(jar.open('rb'),'sha256').hexdigest()
+          assert digest=='8f8dccae610914267376db6fa0dedc04d2ef454a15c9b2d2cf3ce9beabceaf34',digest
+          assert jar.stat().st_size==108594
+          receipts=list(root.rglob('verification.json'))
+          assert len(receipts)==1
+          receipt=json.loads(receipts[0].read_text())
+          assert receipt['passed'] is True
+          assert receipt['candidateCommit']=='9759456e1c996e4e593c6b1dbf7fa60e58d09750'
+          assert receipt['candidateBuildRun']=='46851644681'
+          assert receipt['sha256']==digest
+          pathlib.Path('build/libs').mkdir(parents=True,exist_ok=True)
+          shutil.copyfile(jar,pathlib.Path('build/libs')/jar.name)
+          print('Reusing unchanged beta.3 JAR:',digest)
+      - name: Compile excluded CI helpers and prepare launches without rebuilding the JAR
+        run: gradle --no-daemon -PclientProbe classes createClientLaunchScript createServerLaunchScript
+      - name: Prepare the approved virtual display
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb libgl1-mesa-dri libxcursor1 libxrandr2 libxi6 libxinerama1 libasound2t64
+      - name: Verify one normal keyboard starter choice at 640x480 and GUI scale 2
+        env:
+          EASIER_STARTER_COMPACT_CHOICE: '1'
+        run: python3 scripts/hosted_reconnect.py
+      - name: Upload unchanged candidate with compact verification receipt
+        uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: easier-starter-compact-choice-tested-${{ github.sha }}
+          path: |
+            build/libs/*.jar
+            build/compact-choice-evidence/verification.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload one original compact choice evidence artifact
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: easier-starter-compact-choice-evidence-${{ github.sha }}
+          path: build/compact-choice-evidence/
           if-no-files-found: warn
           retention-days: 30
