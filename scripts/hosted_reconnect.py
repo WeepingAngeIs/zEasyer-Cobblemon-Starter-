@@ -23,6 +23,9 @@ FOCUSED_SCALE3 = os.environ.get("EASIER_STARTER_FIRST_PICK_SCALE") == "3"
 CLEARANCE = os.environ.get("EASIER_STARTER_CONFIRMATION_CLEARANCE") == "1"
 COMPACT = os.environ.get("EASIER_STARTER_COMPACT_CHOICE") == "1"
 COMPACT_CLEARANCE = os.environ.get("EASIER_STARTER_COMPACT_CLEARANCE") == "1"
+BETA4_MOUSE = os.environ.get("EASIER_STARTER_BETA4_MOUSE") == "1"
+if BETA4_MOUSE and (not FOCUSED_SCALE3 or CLEARANCE or COMPACT or COMPACT_CLEARANCE):
+    raise SystemExit("Beta.4 native mouse verification must run alone at GUI scale 3.")
 if COMPACT_CLEARANCE and not COMPACT:
     raise SystemExit("Compact clearance requires the compact fixture.")
 if COMPACT and (FOCUSED_SCALE3 or CLEARANCE):
@@ -35,7 +38,7 @@ server_dir = root / "runs/server"
 client_dir = root / "runs/client"
 server_dir.mkdir(parents=True, exist_ok=True)
 client_dir.mkdir(parents=True, exist_ok=True)
-client_evidence_dir = root / ("build/compact-choice-evidence" if COMPACT else "build/confirmation-clearance-evidence" if CLEARANCE else
+client_evidence_dir = root / ("build/beta4-mouse-evidence" if BETA4_MOUSE else "build/compact-choice-evidence" if COMPACT else "build/confirmation-clearance-evidence" if CLEARANCE else
                               "build/first-pick-scale-evidence" if FOCUSED_SCALE3 else "build/unyielding-reconnect-evidence")
 client_evidence_dir.mkdir(parents=True, exist_ok=True)
 
@@ -193,11 +196,11 @@ audit_path = client_evidence_dir / "packaged-artifact-inputs.json"
 audit_path.write_text(json.dumps(artifact_audit, indent=2) + "\n")
 print(f"Testing exact packaged addon: {artifact.name} SHA-256 {artifact_hash}", flush=True)
 
-CANDIDATE_COMMIT = os.environ["GITHUB_SHA"] if CLEARANCE or COMPACT_CLEARANCE else "9759456e1c996e4e593c6b1dbf7fa60e58d09750" if COMPACT else "e884239df15756fa7f244754247d358b8fe41634"
-BASELINE_RUN = "46851644681" if COMPACT else "46731529341"
+CANDIDATE_COMMIT = "490d6ab7a326aba9ec60630cf551bb0deba77008" if BETA4_MOUSE else os.environ["GITHUB_SHA"] if CLEARANCE or COMPACT_CLEARANCE else "9759456e1c996e4e593c6b1dbf7fa60e58d09750" if COMPACT else "e884239df15756fa7f244754247d358b8fe41634"
+BASELINE_RUN = "46934861304" if BETA4_MOUSE else "46851644681" if COMPACT else "46731529341"
 CANDIDATE_BUILD_RUN = os.environ["GITHUB_RUN_ID"] if CLEARANCE or COMPACT_CLEARANCE else BASELINE_RUN
 candidate_comparison = json.loads((root / ("build/compact-clearance-input.json" if COMPACT_CLEARANCE else "build/confirmation-clearance-input.json")).read_text()) if CLEARANCE or COMPACT_CLEARANCE else None
-EXPECTED_JAR = candidate_comparison["sha256"] if CLEARANCE or COMPACT_CLEARANCE else "8f8dccae610914267376db6fa0dedc04d2ef454a15c9b2d2cf3ce9beabceaf34" if COMPACT else "56cec0d118d14cbbcac2d04969c6027b5e27024a2a56729660d659569d9e741c"
+EXPECTED_JAR = "5a53efab74e81e8abc8cbf30ad76a34c32f1fc0c0369a62bc225bea4309a635b" if BETA4_MOUSE else candidate_comparison["sha256"] if CLEARANCE or COMPACT_CLEARANCE else "8f8dccae610914267376db6fa0dedc04d2ef454a15c9b2d2cf3ce9beabceaf34" if COMPACT else "56cec0d118d14cbbcac2d04969c6027b5e27024a2a56729660d659569d9e741c"
 EXPECTED_SOURCE = "591835a82ae1bfdc72ef8e07292eae6ea82cd9cd2c2f5971bc41263907d24e6d"
 if CLEARANCE or COMPACT_CLEARANCE:
     require(candidate_comparison["commit"] == CANDIDATE_COMMIT
@@ -208,8 +211,10 @@ if CLEARANCE or COMPACT_CLEARANCE:
             "New candidate comparison does not match this exact hosted build")
     (client_evidence_dir / "candidate-comparison.json").write_text(json.dumps(candidate_comparison, indent=2) + "\n")
 else:
-    require(artifact.stat().st_size == (108594 if COMPACT else 107858), "Previously green candidate artifact size changed")
-    if COMPACT:
+    require(artifact.stat().st_size == (108683 if BETA4_MOUSE else 108594 if COMPACT else 107858), "Previously green candidate artifact size changed")
+    if BETA4_MOUSE:
+        require(artifact.name == "Easier-Cobblemon-Starter-0.1.0-beta.4.jar", "Native mouse scope must use exact beta.4")
+    elif COMPACT:
         require(artifact.name == "Easier-Cobblemon-Starter-0.1.0-beta.3.jar", "Compact choice must use exact beta.3")
 require(artifact_hash == EXPECTED_JAR, "Focused verification must use the exact fingerprinted candidate")
 source_path = root / "evidence/source/starters.json"
@@ -346,7 +351,9 @@ try:
         log_path = debug_dir / ("client-" + phase + ".log")
         print("Starting fresh real client connection: " + phase, flush=True)
         with log_path.open("w") as stream:
-            client = subprocess.Popen(["xvfb-run", "-a", "-s", "-screen 0 1920x1080x24", "bash", str(client_script)],
+            launch = (["python3", str(root / "scripts/hosted_native_mouse.py"), str(client_script)]
+                      if BETA4_MOUSE else ["bash", str(client_script)])
+            client = subprocess.Popen(["xvfb-run", "-a", "-s", "-screen 0 1920x1080x24", *launch],
                                       stdout=stream, stderr=subprocess.STDOUT,
                                       env=dict(base_env, EASIER_STARTER_RECONNECT_PHASE=phase), start_new_session=True)
             client.wait(timeout=540)
@@ -382,6 +389,41 @@ try:
                         and client_report["freshSessionAfterRealReconnect"] is True
                         and client_report["visibleRandomCandidateGrantedExactlyOnce"] is True,
                         "Pre-grant reconnect or source-roster confirmation coverage missing")
+            elif BETA4_MOUSE:
+                require(client_report["effectiveGuiScale"] == 3
+                        and client_report["physicalWidth"] == 1280 and client_report["physicalHeight"] == 720
+                        and client_report["nativeSelectionReachedExpectedStableId"] is True
+                        and client_report["nativeConfirmOpenedWithoutGrant"] is True
+                        and client_report["nativeFinalConfirmationSentOnce"] is True
+                        and client_report["namedCandidateGrantedExactlyOnce"] is True
+                        and client_report["confirmedCandidateIdentityAndAppearanceMatched"] is True
+                        and client_report["grantAcknowledgments"] == 1 and client_report["errorAcknowledgments"] == 0,
+                        "Exact beta.4 normal native-mouse choice did not complete")
+                require(server_report["entryId"] == "kanto-cubone" and server_report["sourceProperties"] == "Cubone level=10"
+                        and server_report["species"] == "cobblemon:cubone" and server_report["level"] == 10
+                        and server_report["form"] == client_report["namedChoice"]["formName"]
+                        and server_report["partyCount"] == 1 and server_report["receiptState"] == "COMMITTED",
+                        "Native mouse grant differs from the exact inspected source Cubone")
+                native = client_report["nativeMouseInputs"]
+                driver = await_json(client_evidence_dir / "native-mouse-driver.json")
+                require([hit["action"] for hit in native] == ["SELECT_CUBONE", "OPEN_CONFIRMATION", "CONFIRM_CHOICE"]
+                        and native[0]["selectedBefore"] == "kanto-voltorb"
+                        and all(hit["selectedAfter"] == "kanto-cubone" and hit["guiScale"] == 3
+                                and hit["fullyInsideWindow"] is True for hit in native)
+                        and native[-1]["outsideNativeReminderColumn"] is True
+                        and driver["passed"] is True and driver["method"] == "X11 XTEST"
+                        and driver["events"] == [hit["nativeReceipt"] for hit in native]
+                        and all(hit["nativeReceipt"]["pressReleasePairs"] == 1
+                                and hit["nativeReceipt"]["ownedWindowVerified"] is True
+                                and hit["nativeReceipt"]["directScreenInputCall"] is False for hit in native),
+                        "Native pointer path, click count or visible target differs from the driver receipts")
+                clearance = client_report["confirmationClearance"]
+                require(clearance["nativeReminderVisibleAndUnmodified"] is True
+                        and clearance["completeWarningUnobstructed"] is True
+                        and clearance["bothButtonLabelsAndHitboxesUnobstructed"] is True,
+                        "Beta.4 normal native reminder / warning / button clearance was not verified")
+                require(not any(message["status"] == "random_offer" for message in client_report["messages"]),
+                        "Native normal choice unexpectedly used Random")
             elif phase == "compact-choice":
                 require(client_report["effectiveGuiScale"] == 2
                         and client_report["physicalWidth"] == 640 and client_report["physicalHeight"] == 480
@@ -464,7 +506,7 @@ try:
                         "serverProcess": server_report["serverProcess"]})
         print(f"Passed real connection {phase}: actual party count {server_report['partyCount']}; original captures {len(client_report['captures'])}.", flush=True)
     stop_server()
-    require(len(captures) == (3 if COMPACT else 4 if FOCUSED_SCALE3 else 11), "Focused original screenshots incomplete")
+    require(len(captures) == (3 if COMPACT or BETA4_MOUSE else 4 if FOCUSED_SCALE3 else 11), "Focused original screenshots incomplete")
     require([item["connectionOrdinal"] for item in reports] == ([1] if FOCUSED_SCALE3 or COMPACT else [1, 2, 3, 1]), "Real server login sequence changed")
     verification = {
         "passed": True, "file": artifact.name, "sha256": artifact_hash, "bytes": artifact.stat().st_size,
@@ -481,7 +523,23 @@ try:
                    "Software OpenGL and automated screen inputs", "NeoForge development launcher with packaged production JAR and excluded CI helpers",
                    "Abrupt host power loss is not claimed"]
     }
-    if COMPACT:
+    if BETA4_MOUSE:
+        verification.update({
+            "scope": "One exact unchanged beta.4 normal native mouse choice at 1280x720 GUI scale 3; XTEST events through the client window, world visibility and reminder clearance",
+            "guiScale": 3, "physicalWidth": 1280, "physicalHeight": 720,
+            "confirmedEntryId": "kanto-cubone", "sourceProperties": "Cubone level=10",
+            "species": "cobblemon:cubone", "form": client_report["namedChoice"]["formName"], "level": 10,
+            "nativeMouseChoiceGrantedExactlyOnce": True, "nativeMouseClickCount": 3,
+            "nativeReminderVisibleAndUnmodified": True, "completeWarningAndBothButtonsUnobstructed": True,
+            "candidateJarRebuilt": False, "productionSourceUnchangedFromCandidate": True,
+            "worldVisibilityOriginalCaptures": [capture["file"] for capture in captures],
+            "visualReviewRequired": "Inspect original selection and confirmation captures for visible world and label paint order",
+            "reusedWithoutRerun": "Same exact beta.4 compact keyboard/rendering pass: run 46934861304. Prior beta.3 normal screen-click evidence: run 46851644681; prior roster/restart: run 46833123125 and headless/matrix: run 46731529341. No completed prior case was rerun.",
+            "limits": ["Exact approved source roster, not a later private live config", "Not the full Unyielding pack",
+                       "Software OpenGL; native X11 XTEST events, not a physical mouse",
+                       "NeoForge development launcher with packaged production JAR and excluded CI helpers"],
+        })
+    elif COMPACT:
         verification.update({
             "scope": "One new normal starter choice at 640x480, GUI scale 2, through actual Screen.keyPressed Right/Enter/Tab/Enter; wrapped warning and stacked confirmation buttons",
             "guiScale": 2, "physicalWidth": 640, "physicalHeight": 480,
@@ -530,12 +588,21 @@ try:
                              "postGrantReconnectProtected": True, "cleanServerRestartProtected": True, "actualAdminPreviewReadOnly": True})
     (client_evidence_dir / "verification.json").write_text(json.dumps(verification, indent=2) + "\n")
     manifest = dict(verification, run="https://github.com/WeepingAngeIs/zEasyer-Cobblemon-Starter-/actions/runs/" + os.environ["GITHUB_RUN_ID"],
-                    namedEvidenceArtifact=("easier-starter-compact-clearance-evidence-" if COMPACT_CLEARANCE else "easier-starter-compact-choice-evidence-" if COMPACT else "easier-starter-confirmation-clearance-evidence-" if CLEARANCE else
+                    namedEvidenceArtifact=("easier-starter-beta4-mouse-evidence-" if BETA4_MOUSE else "easier-starter-compact-clearance-evidence-" if COMPACT_CLEARANCE else "easier-starter-compact-choice-evidence-" if COMPACT else "easier-starter-confirmation-clearance-evidence-" if CLEARANCE else
                                            "easier-starter-first-pick-scale-evidence-" if FOCUSED_SCALE3 else "easier-starter-roster-reconnect-evidence-") + os.environ["GITHUB_SHA"],
                     separateVisualDemo=False, syntheticRoster=False, originalCaptures=captures, phases=reports,
                     privacy="Original screenshots and structured results only; private handoff tokens, player/world saves, identity fingerprints and raw logs excluded")
     (client_evidence_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     scenario_description = (
+        ("The exact existing beta.4 JAR from run 46934861304 is reused without rebuilding. One actual client connects "
+         "to the approved disposable dedicated server at 1280x720, GUI scale 3. Three X11 XTEST pointer clicks "
+         "select original Kanto Cubone, open Confirm and press Confirm choice. The CI observer only supplies "
+         "visible rectangles and checks state; it never calls Screen.mouseClicked or Button.onPress in this scope. "
+         "The native driver verifies the target window belongs to the launched client and exports coordinate receipts. "
+         "Browsing/opening grants nothing; final confirmation must grant exactly the inspected Normal-form level-10 Cubone once. "
+         "Original selection, confirmation and post-grant captures show this same exact JAR. Review them for world visibility, "
+         "readability and reminder clearance. The compact beta.4 pass and older successful cases are retained without reruns.\n\n")
+        if BETA4_MOUSE else
         ("New beta.4 changes only confirmation drawing and version metadata. The foreground card is drawn after "
          "flushing underlying text and uses its own restored drawing depth so the compact footer cannot paint across Back. "
          "One actual 640x480 GUI-scale-2 client uses Right, Enter, Tab, Enter to choose and confirm the exact original "
@@ -575,7 +642,8 @@ try:
         "and the same party Pokemon/committed receipt after clean restart.\n\n"
     )
     (client_evidence_dir / "README.txt").write_text(
-        ("EASIER STARTER — NORMAL COMPACT KEYBOARD CHOICE EVIDENCE\n\n" if COMPACT else
+        ("EASIER STARTER — EXACT BETA.4 NORMAL NATIVE MOUSE EVIDENCE\n\n" if BETA4_MOUSE else
+         "EASIER STARTER — NORMAL COMPACT KEYBOARD CHOICE EVIDENCE\n\n" if COMPACT else
          "EASIER STARTER — CONFIRMATION CLEARANCE / GUI SCALE 3 EVIDENCE\n\n" if CLEARANCE else
          "EASIER STARTER — FIRST PICK / GUI SCALE 3 EVIDENCE\n\n" if FOCUSED_SCALE3 else "EASIER STARTER — EXACT SUPPLIED ROSTER / REAL RECONNECT EVIDENCE\n\n")
         + "Run: " + manifest["run"] + "\nVerification commit: " + os.environ["GITHUB_SHA"]
@@ -589,7 +657,8 @@ try:
         + "\n".join(capture["file"] + " — " + capture["scenario"] for capture in captures) + "\n")
     artifact_audit["verifiedRealClientConnections"] = len(reports)
     artifact_audit["verifiedServerProcesses"] = server_processes
-    print("Compact beta.4 keyboard/grant assertions passed; original confirmation screenshot requires visual review." if COMPACT_CLEARANCE else
+    print("Exact beta.4 normal native mouse choice passed; original UI captures require visual review." if BETA4_MOUSE else
+          "Compact beta.4 keyboard/grant assertions passed; original confirmation screenshot requires visual review." if COMPACT_CLEARANCE else
           "Normal compact keyboard starter choice passed on the unchanged beta.3 JAR." if COMPACT else
           "Focused GUI scale 3 confirmation clearance and actual button clicks passed." if CLEARANCE else
           "Focused GUI scale 3 first-pick confirmation passed." if FOCUSED_SCALE3 else "Exact source roster and all real reconnect/restart checks passed.", flush=True)

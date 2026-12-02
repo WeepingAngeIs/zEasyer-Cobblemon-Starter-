@@ -46,10 +46,14 @@ public final class UnyieldingReconnectClient {
     private static final JsonArray MESSAGES = new JsonArray();
     private static final JsonArray CLICK_HITS = new JsonArray();
     private static final JsonArray KEY_INPUTS = new JsonArray();
+    private static final JsonArray NATIVE_MOUSE_INPUTS = new JsonArray();
     private static final String SCALE3 = "scale3-confirm";
     private static final boolean CLEARANCE = "1".equals(System.getenv("EASIER_STARTER_CONFIRMATION_CLEARANCE"));
     private static final boolean COMPACT = "1".equals(System.getenv("EASIER_STARTER_COMPACT_CHOICE"));
     private static final boolean COMPACT_CLEARANCE = "1".equals(System.getenv("EASIER_STARTER_COMPACT_CLEARANCE"));
+    private static final boolean BETA4_MOUSE = "1".equals(System.getenv("EASIER_STARTER_BETA4_MOUSE"));
+    private static int nativeMouseSequence;
+    private static JsonObject nativeMousePending;
     private static String phase;
     private static Path output;
     private static Path privateState;
@@ -79,11 +83,15 @@ public final class UnyieldingReconnectClient {
         require(List.of("before-pick", "choose", "reconnect", "restart", SCALE3, "compact-choice").contains(phase), "Unknown focused client phase");
         require(!COMPACT || "compact-choice".equals(phase) && !CLEARANCE, "Compact choice fixture mode is ambiguous");
         require(!COMPACT_CLEARANCE || COMPACT, "Compact clearance requires the compact fixture");
+        require(!BETA4_MOUSE || phase.equals(SCALE3) && !COMPACT && !CLEARANCE,
+                "Beta.4 native mouse scope must run alone at GUI scale 3");
         output = Path.of(System.getenv("EASIER_STARTER_RECONNECT_EVIDENCE")).resolve(phase);
         privateState = Path.of(System.getenv("EASIER_STARTER_RECONNECT_PRIVATE"));
         startedNanos = System.nanoTime();
         RESULT.addProperty("phase", phase);
-        RESULT.addProperty("scope", COMPACT
+        RESULT.addProperty("scope", BETA4_MOUSE
+                ? "Unchanged packaged beta.4; actual 1280x720 GUI-scale-3 client and dedicated server; native X11 XTEST mouse selection, opening confirmation, and final confirmation"
+                : COMPACT
                 ? (COMPACT_CLEARANCE ? "Exact new packaged beta.4; " : "Unchanged packaged beta.3; ")
                     + "actual 640x480 GUI-scale-2 client, native window resize, normal Cubone choice using Screen.keyPressed Right/Enter/Tab/Enter over real loopback TCP"
                 : CLEARANCE
@@ -102,6 +110,7 @@ public final class UnyieldingReconnectClient {
         RESULT.add("messages", MESSAGES);
         if (phase.equals(SCALE3)) RESULT.add("actualScreenClickHits", CLICK_HITS);
         if (COMPACT) RESULT.add("actualScreenKeyInputs", KEY_INPUTS);
+        if (BETA4_MOUSE) RESULT.add("nativeMouseInputs", NATIVE_MOUSE_INPUTS);
         Consumer<PickerState> receiver = StarterNetwork.clientReceiver;
         StarterNetwork.clientReceiver = state -> {
             if (state != null) {
@@ -179,7 +188,17 @@ public final class UnyieldingReconnectClient {
                     verifyRoster(screen);
                     require(!screen.stateForTest().preview(), "Expected eligible player session");
                     noGrant("browsing the exact source roster");
-                    if (COMPACT) {
+                    if (BETA4_MOUSE) {
+                        require("kanto-voltorb".equals(screen.selectedEntryIdForTest()), "Source first entry changed");
+                        require("kanto-cubone".equals(expectedRoster.regions().getFirst().entries().get(1).id())
+                                        && "Cubone level=10".equals(expectedRoster.regions().getFirst().entries().get(1).properties()),
+                                "Exact original second Kanto entry changed");
+                        var target = screen.layoutForTest().cellBounds(1).intersection(screen.layoutForTest().viewport());
+                        require(target.width() >= 12 && screen.layoutForTest().hitTest(target.x() + target.width() / 2,
+                                target.y() + target.height() / 2) == 1, "Original Cubone is not a visible native click target");
+                        queueNativeMouse(screen, "SELECT_CUBONE", target);
+                        move(Stage.NATIVE_NAMED_WAIT);
+                    } else if (COMPACT) {
                         require("kanto-voltorb".equals(screen.selectedEntryIdForTest()), "Normal source opening changed");
                         require("kanto-cubone".equals(expectedRoster.regions().getFirst().entries().get(1).id())
                                 && "Cubone level=10".equals(expectedRoster.regions().getFirst().entries().get(1).properties()),
@@ -199,6 +218,20 @@ public final class UnyieldingReconnectClient {
                         RESULT.addProperty("freshSessionAfterRealReconnect", true);
                         move(Stage.RANDOM_START);
                     }
+                }
+                case NATIVE_NAMED_WAIT -> {
+                    PickerScreen screen = picker();
+                    if (!settled() || !nativeMouseComplete() || !ready(screen)) return;
+                    confirmedState = screen.stateForTest();
+                    confirmedView = confirmedState.entries().get(screen.selectedEntryIdForTest());
+                    require("kanto-cubone".equals(confirmedView.id()) && "cobblemon:cubone".equals(confirmedView.speciesId())
+                                    && confirmedView.level() == 10 && screen.modelViewForTest().equals(confirmedView),
+                            "Native selection, inspection and visible model disagree");
+                    noGrant("browsing after the native Cubone click");
+                    RESULT.addProperty("selectionMethod", "Three native window mouse clicks: original Cubone, Confirm, Confirm choice; no direct Screen or Button input calls");
+                    RESULT.add("namedChoice", GSON.toJsonTree(confirmedView));
+                    RESULT.addProperty("nativeSelectionReachedExpectedStableId", true);
+                    capture("beta4-normal-choice.png", "Exact unchanged beta.4: native mouse selected original Cubone at 1280x720 GUI scale 3, world visible, zero grants", Stage.CONFIRM_OPEN, true);
                 }
                 case COMPACT_NAMED_WAIT -> {
                     PickerScreen screen = picker();
@@ -284,6 +317,11 @@ public final class UnyieldingReconnectClient {
                     finish(true, null);
                 }
                 case CONFIRM_OPEN -> {
+                    if (BETA4_MOUSE) {
+                        queueNativeButton(picker(), "OPEN_CONFIRMATION", "Confirm");
+                        move(Stage.NATIVE_CONFIRM_WAIT);
+                        return;
+                    }
                     if (COMPACT) {
                         require(picker().getFocused() == null, "Keyboard browsing unexpectedly retained a widget focus");
                         pressKey(picker(), GLFW.GLFW_KEY_ENTER, "ENTER_OPEN");
@@ -297,13 +335,41 @@ public final class UnyieldingReconnectClient {
                     noGrant("opening confirmation");
                     move(Stage.CONFIRM_PANEL);
                 }
+                case NATIVE_CONFIRM_WAIT -> {
+                    if (!settled() || !nativeMouseComplete()) return;
+                    require(Boolean.TRUE.equals(field(picker(), "confirming")), "Native Confirm click did not open the card");
+                    noGrant("opening the card through the native mouse route");
+                    RESULT.addProperty("nativeConfirmOpenedWithoutGrant", true);
+                    move(Stage.CONFIRM_PANEL);
+                }
                 case CONFIRM_PANEL -> {
                     if (!settled()) return;
+                    if (BETA4_MOUSE) {
+                        verifyConfirmationClearance(picker());
+                        capture("beta4-normal-confirmation.png", "Exact unchanged beta.4 at 1280x720 GUI scale 3: world around the foreground card, complete warning and both buttons clear of the visible native reminder", Stage.NATIVE_COMMIT_START, true);
+                        return;
+                    }
                     capture(COMPACT ? "compact-keyboard-confirmation.png" : phase.equals(SCALE3) ? "scale3-confirmation.png" : "source-confirmation.png",
                             COMPACT ? "640x480 GUI-scale-2 wrapped warning and stacked buttons; native reminder visible; Tab focused Confirm choice before Enter"
                                     : CLEARANCE ? "Unobstructed complete warning and both real buttons beside the visible Cobblemon starter reminder, GUI scale 3 at 1280x720"
                                     : phase.equals(SCALE3) ? "Visible final confirmation and hitboxes at GUI scale 3 before Escape cancellation"
                                     : "Explicit confirmation of the source-roster Random result after a real reconnect", COMPACT ? Stage.COMPACT_KEY_COMMIT : Stage.CONFIRM_CANCEL, true);
+                }
+                case NATIVE_COMMIT_START -> {
+                    verifyConfirmationClearance(picker());
+                    noGrant("reading the native mouse confirmation card");
+                    require(confirmedView.id().equals(picker().selectedEntryIdForTest())
+                                    && confirmedState.inspectionToken().equals(picker().stateForTest().inspectionToken()),
+                            "Native input changed the inspected candidate before final confirmation");
+                    queueNativeButton(picker(), "CONFIRM_CHOICE", "Confirm choice");
+                    move(Stage.NATIVE_COMMIT_WAIT);
+                }
+                case NATIVE_COMMIT_WAIT -> {
+                    if (!settled() || !nativeMouseComplete()) return;
+                    require(nativeMouseSequence == 3 && NATIVE_MOUSE_INPUTS.size() == 3,
+                            "Native scope sent an unexpected number of clicks");
+                    RESULT.addProperty("nativeFinalConfirmationSentOnce", true);
+                    move(Stage.GRANT_WAIT);
                 }
                 case COMPACT_KEY_COMMIT -> {
                     verifyConfirmationClearance(picker());
@@ -371,8 +437,9 @@ public final class UnyieldingReconnectClient {
                     writePrivate("granted.json", granted);
                     verifyGrantedParty(granted);
                     RESULT.addProperty(phase.equals(SCALE3) || COMPACT ? "namedCandidateGrantedExactlyOnce" : "visibleRandomCandidateGrantedExactlyOnce", true);
-                    capture(COMPACT ? "compact-after-confirm.png" : phase.equals(SCALE3) ? "scale3-after-confirm.png" : "source-after-confirm.png",
-                            COMPACT ? "Normal keyboard confirmation closed the compact picker and synchronized one exact inspected Cubone level 10"
+                    capture(BETA4_MOUSE ? "beta4-normal-after-confirm.png" : COMPACT ? "compact-after-confirm.png" : phase.equals(SCALE3) ? "scale3-after-confirm.png" : "source-after-confirm.png",
+                            BETA4_MOUSE ? "Native mouse final confirmation closed the beta.4 picker and synchronized one exact inspected Cubone level 10"
+                                    : COMPACT ? "Normal keyboard confirmation closed the compact picker and synchronized one exact inspected Cubone level 10"
                                     : phase.equals(SCALE3) ? "Reopened confirmation granted the same Hisuian Zorua once at GUI scale 3; picker closed and party synchronized"
                                     : "Picker closed after the confirmed full-roster Random choice; actual party and receipt checked separately", Stage.FINISH_WAIT, false);
                 }
@@ -455,6 +522,7 @@ public final class UnyieldingReconnectClient {
     }
 
     private static void selectByUi(String regionId, String entryId) throws Exception {
+        require(!BETA4_MOUSE, "Native mouse scope must not call direct screen input helpers");
         PickerScreen screen = picker();
         PickerLayout.Rect viewport = (PickerLayout.Rect) field(screen, "regionViewport");
         double x = viewport.x() + viewport.width() / 2.0, y = viewport.y() + viewport.height() / 2.0;
@@ -641,10 +709,76 @@ public final class UnyieldingReconnectClient {
         RESULT.add("confirmationClearance", evidence);
     }
 
+    /** Queue a physical-window click; the external XTEST driver delivers it through GLFW. */
+    private static void queueNativeMouse(PickerScreen screen, String action, PickerLayout.Rect target) throws Exception {
+        require(BETA4_MOUSE && nativeMousePending == null, "Unexpected or overlapping native input");
+        var window = Minecraft.getInstance().getWindow();
+        require(window.getWidth() == 1280 && window.getHeight() == 720 && window.getGuiScale() == 3,
+                "Native mouse fixture size or scale changed");
+        require(target.x() >= 0 && target.y() >= 0 && target.right() <= screen.width
+                        && target.bottom() <= screen.height && target.width() > 0 && target.height() > 0,
+                "Native click target is outside the visible screen");
+        double guiX = target.x() + target.width() / 2, guiY = target.y() + target.height() / 2;
+        int pixelX = (int) Math.floor(guiX * window.getWidth() / window.getGuiScaledWidth());
+        int pixelY = (int) Math.floor(guiY * window.getHeight() / window.getGuiScaledHeight());
+        JsonObject input = new JsonObject();
+        input.addProperty("sequence", ++nativeMouseSequence);
+        input.addProperty("action", action);
+        input.addProperty("pixelX", pixelX);
+        input.addProperty("pixelY", pixelY);
+        input.addProperty("expectedWidth", 1280);
+        input.addProperty("expectedHeight", 720);
+        input.addProperty("guiScale", window.getGuiScale());
+        input.addProperty("guiX", guiX);
+        input.addProperty("guiY", guiY);
+        input.add("targetBounds", GSON.toJsonTree(target));
+        input.addProperty("selectedBefore", screen.selectedEntryIdForTest());
+        input.addProperty("fullyInsideWindow", true);
+        if ("CONFIRM_CHOICE".equals(action)) {
+            int reservedLeft = window.getGuiScaledWidth() - CobblemonClient.INSTANCE.getOverlay().getStarterToast().width();
+            require(target.right() < reservedLeft, "Final native click target overlaps the reminder column");
+            input.addProperty("outsideNativeReminderColumn", true);
+        }
+        Files.createDirectories(privateState);
+        String stem = "native-mouse-" + nativeMouseSequence;
+        Path temporary = privateState.resolve(stem + ".tmp");
+        Files.writeString(temporary, GSON.toJson(input));
+        nativeMousePending = input;
+        Files.move(temporary, privateState.resolve(stem + ".request.json"));
+    }
+
+    private static void queueNativeButton(PickerScreen screen, String action, String name) throws Exception {
+        Button button = findButton(screen, name);
+        queueNativeMouse(screen, action, new PickerLayout.Rect(button.getX(), button.getY(), button.getWidth(), button.getHeight()));
+    }
+
+    private static boolean nativeMouseComplete() throws Exception {
+        require(BETA4_MOUSE, "Native acknowledgement read outside its scope");
+        if (nativeMousePending == null) return true;
+        int sequence = nativeMousePending.get("sequence").getAsInt();
+        Path receiptPath = privateState.resolve("native-mouse-" + sequence + ".ack.json");
+        if (!Files.isRegularFile(receiptPath)) return false;
+        JsonObject receipt = JsonParser.parseString(Files.readString(receiptPath)).getAsJsonObject();
+        require(receipt.get("passed").getAsBoolean(), "Native mouse driver failed: " + receipt);
+        require(receipt.get("sequence").getAsInt() == sequence
+                        && receipt.get("pixelX").getAsInt() == nativeMousePending.get("pixelX").getAsInt()
+                        && receipt.get("pixelY").getAsInt() == nativeMousePending.get("pixelY").getAsInt()
+                        && receipt.get("windowWidth").getAsInt() == 1280 && receipt.get("windowHeight").getAsInt() == 720
+                        && "X11 XTEST".equals(receipt.get("method").getAsString()),
+                "Native mouse receipt differs from the visible target");
+        nativeMousePending.add("nativeReceipt", receipt);
+        nativeMousePending.addProperty("selectedAfter", Minecraft.getInstance().screen instanceof PickerScreen picker
+                ? picker.selectedEntryIdForTest() : confirmedView.id());
+        NATIVE_MOUSE_INPUTS.add(nativeMousePending);
+        nativeMousePending = null;
+        return true;
+    }
+
     private static String focusedName(PickerScreen screen) {
         return screen.getFocused() instanceof Button button ? button.getMessage().getString() : "none";
     }
     private static void pressKey(PickerScreen screen, int key, String action) {
+        require(!BETA4_MOUSE, "Native mouse scope must not use keyboard helpers");
         require(COMPACT, "Unexpected compact keyboard input in another scope");
         JsonObject input = new JsonObject();
         input.addProperty("action", action);
@@ -672,6 +806,7 @@ public final class UnyieldingReconnectClient {
                 .findFirst().orElseThrow(() -> new IllegalStateException("Active button missing: " + text));
     }
     private static void clickButton(PickerScreen screen, String text) {
+        require(!BETA4_MOUSE, "Native mouse scope must not call screen.mouseClicked directly");
         Button button = findButton(screen, text);
         double x = button.getX() + button.getWidth() / 2.0, y = button.getY() + button.getHeight() / 2.0;
         if (phase.equals(SCALE3)) {
@@ -715,7 +850,7 @@ public final class UnyieldingReconnectClient {
         Minecraft minecraft = Minecraft.getInstance();
         try {
             require(!capturePicker || minecraft.screen instanceof PickerScreen, "Picker disappeared before original capture");
-            if ((CLEARANCE || COMPACT) && minecraft.screen instanceof PickerScreen screen && Boolean.TRUE.equals(field(screen, "confirming")))
+            if ((CLEARANCE || COMPACT || BETA4_MOUSE) && minecraft.screen instanceof PickerScreen screen && Boolean.TRUE.equals(field(screen, "confirming")))
                 verifyConfirmationClearance(screen);
             Files.createDirectories(output);
             Path path = output.resolve(captureName);
@@ -733,12 +868,17 @@ public final class UnyieldingReconnectClient {
             capture.addProperty("physicalWidth", minecraft.getWindow().getWidth());
             capture.addProperty("physicalHeight", minecraft.getWindow().getHeight());
             capture.addProperty("guiScale", minecraft.getWindow().getGuiScale());
+            if (BETA4_MOUSE) {
+                require(minecraft.level != null && minecraft.player != null, "Actual game world is absent during the capture");
+                capture.addProperty("worldAttachedDuringCapture", true);
+                capture.addProperty("inputRoute", "Native X11 XTEST events delivered through the Minecraft window");
+            }
             if (minecraft.screen instanceof PickerScreen screen) {
                 capture.addProperty("adminPreview", screen.stateForTest().preview());
                 capture.addProperty("selectedEntryId", screen.selectedEntryIdForTest());
                 capture.add("shownDescriptor", GSON.toJsonTree(screen.stateForTest().entries().get(screen.selectedEntryIdForTest())));
                 capture.addProperty("spriteCacheSize", screen.spriteCacheSizeForTest());
-                if ((CLEARANCE || COMPACT) && Boolean.TRUE.equals(field(screen, "confirming")))
+                if ((CLEARANCE || COMPACT || BETA4_MOUSE) && Boolean.TRUE.equals(field(screen, "confirming")))
                     capture.add("confirmationClearance", RESULT.getAsJsonObject("confirmationClearance").deepCopy());
             }
             CAPTURES.add(capture);
@@ -768,7 +908,7 @@ public final class UnyieldingReconnectClient {
     private enum Stage {
         WAIT_JOIN, SETUP_WAIT, STALE_WAIT, OPEN_WAIT, SELECT_ALOLA, ALOLA_WAIT, SELECT_GALAR, GALAR_WAIT,
         SELECT_PALDEA, PALDEA_WAIT, RANDOM_START, RANDOM_WAIT, SAVE_UNCONFIRMED, CONFIRM_OPEN, CONFIRM_PANEL,
-        CONFIRM_CANCEL, SCALE3_NAMED_WAIT, SCALE3_CANCEL_SETTLE, COMPACT_NAMED_WAIT, COMPACT_KEY_COMMIT, CONFIRM_COMMIT, CONFIRM_REOPEN_WAIT, GRANT_WAIT, POST_REPLAY_START, POST_REPLAY_WAIT, ADMIN_OPEN,
+        CONFIRM_CANCEL, SCALE3_NAMED_WAIT, SCALE3_CANCEL_SETTLE, COMPACT_NAMED_WAIT, COMPACT_KEY_COMMIT, NATIVE_NAMED_WAIT, NATIVE_CONFIRM_WAIT, NATIVE_COMMIT_START, NATIVE_COMMIT_WAIT, CONFIRM_COMMIT, CONFIRM_REOPEN_WAIT, GRANT_WAIT, POST_REPLAY_START, POST_REPLAY_WAIT, ADMIN_OPEN,
         ADMIN_WAIT, ADMIN_FORM_WAIT, ADMIN_FORGE, ADMIN_FORGE_WAIT, FINISH_WAIT, CAPTURE_WAIT
     }
 }
