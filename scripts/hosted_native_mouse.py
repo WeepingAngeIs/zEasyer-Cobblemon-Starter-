@@ -1,4 +1,4 @@
-"""Deliver three native XTEST clicks in the existing hosted Xvfb fixture.
+"""Deliver scoped native XTEST input in the existing hosted Xvfb fixture.
 
 The Java observer supplies visible control rectangles, but never invokes a
 screen/button input method. All clicks go through the Minecraft window and
@@ -11,7 +11,8 @@ import subprocess
 import sys
 import time
 
-if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("EASIER_STARTER_BETA4_MOUSE") != "1":
+rejoin = os.environ.get("EASIER_STARTER_BETA4_REJOIN") == "1"
+if os.environ.get("GITHUB_ACTIONS") != "true" or not (rejoin or os.environ.get("EASIER_STARTER_BETA4_MOUSE") == "1"):
     raise SystemExit("Native mouse verification is restricted to the approved hosted scope.")
 if len(sys.argv) != 2 or not os.environ.get("DISPLAY"):
     raise SystemExit("Expected one packaged client launch inside Xvfb.")
@@ -19,6 +20,8 @@ if len(sys.argv) != 2 or not os.environ.get("DISPLAY"):
 private = Path(os.environ["EASIER_STARTER_RECONNECT_PRIVATE"])
 evidence = Path(os.environ["EASIER_STARTER_RECONNECT_EVIDENCE"])
 actions = ["SELECT_CUBONE", "OPEN_CONFIRMATION", "CONFIRM_CHOICE"]
+if rejoin:
+    actions += ["OPEN_PAUSE", "DISCONNECT", "DIRECT_CONNECT", "FILL_SERVER_ADDRESS", "JOIN_SERVER"]
 records = []
 
 
@@ -77,8 +80,16 @@ try:
             continue
         request = json.loads(request_path.read_text())
         sequence = request["sequence"]
-        if sequence != next_sequence or not 1 <= sequence <= 3 or request["action"] != actions[sequence - 1]:
+        # Vanilla can return to its title or multiplayer screen after Disconnect.
+        # Both routes stay native; no programmatic connection fallback is allowed.
+        if rejoin and next_sequence == 6 and request["action"] == "OPEN_MULTIPLAYER":
+            actions.insert(5, "OPEN_MULTIPLAYER")
+        if sequence != next_sequence or not 1 <= sequence <= len(actions) or request["action"] != actions[sequence - 1]:
             raise RuntimeError("Unexpected native mouse sequence")
+        kind = request["inputType"]
+        expected_kind = "key" if request["action"] == "OPEN_PAUSE" else "address" if request["action"] == "FILL_SERVER_ADDRESS" else "mouse"
+        if kind != expected_kind or kind == "key" and request.get("key") != "Escape":
+            raise RuntimeError("Unexpected native input type")
         x, y = request["pixelX"], request["pixelY"]
         if type(x) is not int or type(y) is not int or not 0 <= x < 1280 or not 0 <= y < 720:
             raise RuntimeError("Native target is outside the fixture window")
@@ -86,30 +97,39 @@ try:
             raise RuntimeError("Requested native fixture geometry changed")
         window = game_window(client.pid)
         command("windowfocus", "--sync", window)
-        command("mousemove", "--sync", "--window", window, x, y)
-        # Separate invocations, with no --window on button commands, use XTEST
-        # rather than XSendEvent. There is no screen/button method substitute.
-        command("mousedown", "1")
-        time.sleep(0.12)
-        command("mouseup", "1")
+        if kind == "key":
+            command("key", "--clearmodifiers", "Escape")
+        else:
+            command("mousemove", "--sync", "--window", window, x, y)
+            # No --window on button/key commands: use XTEST, not XSendEvent.
+            command("mousedown", "1")
+            time.sleep(0.12)
+            command("mouseup", "1")
+            if kind == "address":
+                command("key", "--clearmodifiers", "ctrl+a")
+                command("type", "--clearmodifiers", "--delay", "25", "127.0.0.1:25565")
         time.sleep(0.10)
         command("mousemove", "--sync", "--window", window, 1268, 620)
         size = geometry(window)
         if size != {"WIDTH": 1280, "HEIGHT": 720}:
             raise RuntimeError("Native window resized during a click")
         receipt = {"passed": True, "sequence": sequence, "action": request["action"],
-                   "method": "X11 XTEST", "pixelX": x, "pixelY": y,
-                   "windowWidth": 1280, "windowHeight": 720, "button": 1,
-                   "pressReleasePairs": 1, "ownedWindowVerified": True,
+                   "method": "X11 XTEST", "inputType": kind, "pixelX": x, "pixelY": y,
+                   "windowWidth": 1280, "windowHeight": 720, "button": None if kind == "key" else 1,
+                   "pressReleasePairs": 0 if kind == "key" else 1, "ownedWindowVerified": True,
                    "directScreenInputCall": False}
+        if kind == "key":
+            receipt["key"] = "Escape"
+        if kind == "address":
+            receipt["fixedLoopbackAddressTyped"] = True
         records.append(receipt)
         acknowledge(sequence, receipt)
         next_sequence += 1
-    if client.returncode != 0 or len(records) != 3:
-        raise RuntimeError("Native client did not complete exactly three mouse clicks")
+    if client.returncode != 0 or len(records) != len(actions):
+        raise RuntimeError("Native client did not complete the exact scoped input sequence")
 except Exception as error:
     failure = str(error)
-    if 'next_sequence' in globals() and next_sequence <= 3:
+    if 'next_sequence' in globals() and next_sequence <= len(actions):
         acknowledge(next_sequence, {"passed": False, "failure": failure})
 finally:
     if client.poll() is None:

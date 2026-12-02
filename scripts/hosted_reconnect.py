@@ -24,8 +24,12 @@ CLEARANCE = os.environ.get("EASIER_STARTER_CONFIRMATION_CLEARANCE") == "1"
 COMPACT = os.environ.get("EASIER_STARTER_COMPACT_CHOICE") == "1"
 COMPACT_CLEARANCE = os.environ.get("EASIER_STARTER_COMPACT_CLEARANCE") == "1"
 BETA4_MOUSE = os.environ.get("EASIER_STARTER_BETA4_MOUSE") == "1"
-if BETA4_MOUSE and (not FOCUSED_SCALE3 or CLEARANCE or COMPACT or COMPACT_CLEARANCE):
-    raise SystemExit("Beta.4 native mouse verification must run alone at GUI scale 3.")
+BETA4_REJOIN = os.environ.get("EASIER_STARTER_BETA4_REJOIN") == "1"
+BETA4_NATIVE = BETA4_MOUSE or BETA4_REJOIN
+if BETA4_NATIVE and (not FOCUSED_SCALE3 or CLEARANCE or COMPACT or COMPACT_CLEARANCE):
+    raise SystemExit("Beta.4 native input verification must run alone in the approved fixture.")
+if BETA4_REJOIN and BETA4_MOUSE:
+    raise SystemExit("Native rejoin must not repeat the completed mouse layout scope.")
 if COMPACT_CLEARANCE and not COMPACT:
     raise SystemExit("Compact clearance requires the compact fixture.")
 if COMPACT and (FOCUSED_SCALE3 or CLEARANCE):
@@ -38,7 +42,7 @@ server_dir = root / "runs/server"
 client_dir = root / "runs/client"
 server_dir.mkdir(parents=True, exist_ok=True)
 client_dir.mkdir(parents=True, exist_ok=True)
-client_evidence_dir = root / ("build/beta4-mouse-evidence" if BETA4_MOUSE else "build/compact-choice-evidence" if COMPACT else "build/confirmation-clearance-evidence" if CLEARANCE else
+client_evidence_dir = root / ("build/beta4-rejoin-evidence" if BETA4_REJOIN else "build/beta4-mouse-evidence" if BETA4_MOUSE else "build/compact-choice-evidence" if COMPACT else "build/confirmation-clearance-evidence" if CLEARANCE else
                               "build/first-pick-scale-evidence" if FOCUSED_SCALE3 else "build/unyielding-reconnect-evidence")
 client_evidence_dir.mkdir(parents=True, exist_ok=True)
 
@@ -196,11 +200,11 @@ audit_path = client_evidence_dir / "packaged-artifact-inputs.json"
 audit_path.write_text(json.dumps(artifact_audit, indent=2) + "\n")
 print(f"Testing exact packaged addon: {artifact.name} SHA-256 {artifact_hash}", flush=True)
 
-CANDIDATE_COMMIT = "490d6ab7a326aba9ec60630cf551bb0deba77008" if BETA4_MOUSE else os.environ["GITHUB_SHA"] if CLEARANCE or COMPACT_CLEARANCE else "9759456e1c996e4e593c6b1dbf7fa60e58d09750" if COMPACT else "e884239df15756fa7f244754247d358b8fe41634"
-BASELINE_RUN = "46934861304" if BETA4_MOUSE else "46851644681" if COMPACT else "46731529341"
+CANDIDATE_COMMIT = "490d6ab7a326aba9ec60630cf551bb0deba77008" if BETA4_NATIVE else os.environ["GITHUB_SHA"] if CLEARANCE or COMPACT_CLEARANCE else "9759456e1c996e4e593c6b1dbf7fa60e58d09750" if COMPACT else "e884239df15756fa7f244754247d358b8fe41634"
+BASELINE_RUN = "46934861304" if BETA4_NATIVE else "46851644681" if COMPACT else "46731529341"
 CANDIDATE_BUILD_RUN = os.environ["GITHUB_RUN_ID"] if CLEARANCE or COMPACT_CLEARANCE else BASELINE_RUN
 candidate_comparison = json.loads((root / ("build/compact-clearance-input.json" if COMPACT_CLEARANCE else "build/confirmation-clearance-input.json")).read_text()) if CLEARANCE or COMPACT_CLEARANCE else None
-EXPECTED_JAR = "5a53efab74e81e8abc8cbf30ad76a34c32f1fc0c0369a62bc225bea4309a635b" if BETA4_MOUSE else candidate_comparison["sha256"] if CLEARANCE or COMPACT_CLEARANCE else "8f8dccae610914267376db6fa0dedc04d2ef454a15c9b2d2cf3ce9beabceaf34" if COMPACT else "56cec0d118d14cbbcac2d04969c6027b5e27024a2a56729660d659569d9e741c"
+EXPECTED_JAR = "5a53efab74e81e8abc8cbf30ad76a34c32f1fc0c0369a62bc225bea4309a635b" if BETA4_NATIVE else candidate_comparison["sha256"] if CLEARANCE or COMPACT_CLEARANCE else "8f8dccae610914267376db6fa0dedc04d2ef454a15c9b2d2cf3ce9beabceaf34" if COMPACT else "56cec0d118d14cbbcac2d04969c6027b5e27024a2a56729660d659569d9e741c"
 EXPECTED_SOURCE = "591835a82ae1bfdc72ef8e07292eae6ea82cd9cd2c2f5971bc41263907d24e6d"
 if CLEARANCE or COMPACT_CLEARANCE:
     require(candidate_comparison["commit"] == CANDIDATE_COMMIT
@@ -211,24 +215,25 @@ if CLEARANCE or COMPACT_CLEARANCE:
             "New candidate comparison does not match this exact hosted build")
     (client_evidence_dir / "candidate-comparison.json").write_text(json.dumps(candidate_comparison, indent=2) + "\n")
 else:
-    require(artifact.stat().st_size == (108683 if BETA4_MOUSE else 108594 if COMPACT else 107858), "Previously green candidate artifact size changed")
-    if BETA4_MOUSE:
+    require(artifact.stat().st_size == (108683 if BETA4_NATIVE else 108594 if COMPACT else 107858), "Previously green candidate artifact size changed")
+    if BETA4_NATIVE:
         require(artifact.name == "Easier-Cobblemon-Starter-0.1.0-beta.4.jar", "Native mouse scope must use exact beta.4")
     elif COMPACT:
         require(artifact.name == "Easier-Cobblemon-Starter-0.1.0-beta.3.jar", "Compact choice must use exact beta.3")
 require(artifact_hash == EXPECTED_JAR, "Focused verification must use the exact fingerprinted candidate")
-source_path = root / "evidence/source/starters.json"
-require(sha256(source_path) == EXPECTED_SOURCE, "Approved source config bytes changed")
-original = json.loads(source_path.read_text())
-require(len(original["starters"]) == len(source["regions"]) == 16, "Source region count changed")
-for flag in ("allowStarterOnJoin", "promptStarterOnceOnly", "useConfigStarters"):
-    require(source[flag] == original[flag], "Source behavior flag changed: " + flag)
-for before, after in zip(original["starters"], source["regions"]):
-    for field in ("name", "order", "displayName", "randomStarter"):
-        require(before[field] == after[field], "Source region mapping changed: " + field)
-    require(before["pokemon"] == [entry["properties"] for entry in after["entries"]],
-            "Source starter order or raw species/form properties changed")
-require(sum(len(region["entries"]) for region in source["regions"]) == 153, "Source starter count changed")
+if not BETA4_REJOIN:
+    source_path = root / "evidence/source/starters.json"
+    require(sha256(source_path) == EXPECTED_SOURCE, "Approved source config bytes changed")
+    original = json.loads(source_path.read_text())
+    require(len(original["starters"]) == len(source["regions"]) == 16, "Source region count changed")
+    for flag in ("allowStarterOnJoin", "promptStarterOnceOnly", "useConfigStarters"):
+        require(source[flag] == original[flag], "Source behavior flag changed: " + flag)
+    for before, after in zip(original["starters"], source["regions"]):
+        for field in ("name", "order", "displayName", "randomStarter"):
+            require(before[field] == after[field], "Source region mapping changed: " + field)
+        require(before["pokemon"] == [entry["properties"] for entry in after["entries"]],
+                "Source starter order or raw species/form properties changed")
+    require(sum(len(region["entries"]) for region in source["regions"]) == 153, "Source starter count changed")
 with zipfile.ZipFile(artifact) as archive:
     provenance = json.loads(archive.read("presets/provenance.json"))
     preset_hash = hashlib.sha256(archive.read("presets/unyielding.json")).hexdigest()
@@ -249,6 +254,12 @@ source_report = {
     "defaultBundledPresetUsed": True,
     "scope": "Exact already-approved config from supplied Unyielding 1.0.14/1.0.15 exports; not a read of a live instance or all external pack files"
 }
+if BETA4_REJOIN:
+    source_report = {"passed": True, "packagedPresetSha256": preset_hash,
+                     "packagedProvenanceSourceSha256": EXPECTED_SOURCE,
+                     "cobblemonVersion": "1.8.4+1.21.1", "cobblemonSha512": cobblemon_hash,
+                     "defaultBundledPresetUsed": True, "privateRosterParityRerun": False,
+                     "scope": "Immutable approved beta.4 JAR and dependency fingerprint check only; existing source parity evidence reused without rereading its separate config or accessing a private instance"}
 (client_evidence_dir / "source-input.json").write_text(json.dumps(source_report, indent=2) + "\n")
 
 # No custom roster is written. The actual addon must create its bundled default on first start.
@@ -347,19 +358,19 @@ try:
         if phase == "restart":
             stop_server()
             start_server()
-        (private_dir / "current-phase.txt").write_text(phase)
+        (private_dir / "current-phase.txt").write_text("beta4-grant" if BETA4_REJOIN else phase)
         log_path = debug_dir / ("client-" + phase + ".log")
         print("Starting fresh real client connection: " + phase, flush=True)
         with log_path.open("w") as stream:
             launch = (["python3", str(root / "scripts/hosted_native_mouse.py"), str(client_script)]
-                      if BETA4_MOUSE else ["bash", str(client_script)])
+                      if BETA4_NATIVE else ["bash", str(client_script)])
             client = subprocess.Popen(["xvfb-run", "-a", "-s", "-screen 0 1920x1080x24", *launch],
                                       stdout=stream, stderr=subprocess.STDOUT,
                                       env=dict(base_env, EASIER_STARTER_RECONNECT_PHASE=phase), start_new_session=True)
             client.wait(timeout=540)
         client_result_path = client_evidence_dir / phase / "result.json"
         client_report = await_json(client_result_path)
-        server_report_path = client_evidence_dir / ("server-" + phase + ".json")
+        server_report_path = client_evidence_dir / ("server-beta4-rejoin.json" if BETA4_REJOIN else "server-" + phase + ".json")
         server_report = await_json(server_report_path)
         require(client.returncode == 0 and client_report.get("passed") is True,
                 f"Real client {phase} failed: {client_report.get('failure', 'missing success')}")
@@ -377,7 +388,7 @@ try:
                     "Full source-roster pre-grant coverage did not complete")
         else:
             ci = (private_dir / ("client-identity-" + phase + ".txt")).read_text()
-            si = (private_dir / ("server-identity-" + phase + ".txt")).read_text()
+            si = (private_dir / ("server-identity-beta4-rejoin.txt" if BETA4_REJOIN else "server-identity-" + phase + ".txt")).read_text()
             require(ci == si and re.fullmatch("[0-9a-f]{64}", ci), "Client and server retained different Pokemon")
             if baseline_identity is None:
                 baseline_identity = ci
@@ -389,6 +400,52 @@ try:
                         and client_report["freshSessionAfterRealReconnect"] is True
                         and client_report["visibleRandomCandidateGrantedExactlyOnce"] is True,
                         "Pre-grant reconnect or source-roster confirmation coverage missing")
+            elif BETA4_REJOIN:
+                first_path = client_evidence_dir / "server-beta4-grant.json"
+                first = await_json(first_path)
+                first_identity = (private_dir / "server-identity-beta4-grant.txt").read_text()
+                require(first_identity == ci == si, "Native rejoin changed the one granted Pokemon identity")
+                require(first["passed"] is True and first["packagedArtifact"]["sha256"] == artifact_hash
+                        and first["connectionOrdinalInServerProcess"] == 1
+                        and server_report["connectionOrdinalInServerProcess"] == 2
+                        and first["serverProcess"] == server_report["serverProcess"] == "1",
+                        "Native reconnect did not make exactly two connections to the same dedicated server")
+                for report in (first, server_report):
+                    require(report["samePlayerAcrossConnectionsInProcess"] is True
+                            and report["partyCount"] == 1 and report["starterSelected"] is True
+                            and report["receiptState"] == "COMMITTED" and report["committedReceiptMatchesActualParty"] is True
+                            and report["starterGrantEligibilityDenied"] is True and report["committedLedgerBlocksAnotherGrant"] is True
+                            and report["entryId"] == "kanto-cubone" and report["species"] == "cobblemon:cubone"
+                            and report["form"] == "Normal" and report["level"] == 10,
+                            "Starter identity, count, appearance, receipt or eligibility changed across native rejoin")
+                    report["clientServerSamePokemonIdentity"] = True
+                first_path.write_text(json.dumps(first, indent=2) + "\n")
+                require(client_report["nativeDisconnectClosedConnection"] is True
+                        and client_report["firstRealServerLogoutVerified"] is True
+                        and client_report["nativeLoopbackAddressEntered"] is True
+                        and client_report["nativeRejoinConnectedSameIdentity"] is True
+                        and client_report["sameClientProcessAcrossNativeRejoin"] is True
+                        and client_report["noSecondClaimScreenOrOfferAfterRejoin"] is True
+                        and client_report["noStarterReminderAfterRejoin"] is True
+                        and client_report["starterCountAfterRejoin"] == 1
+                        and client_report["postRejoinObservedTicks"] >= 240 and client_report["postRejoinObservedSeconds"] >= 12
+                        and client_report["grantAcknowledgments"] == 1 and client_report["errorAcknowledgments"] == 0,
+                        "Native post-grant disconnect/rejoin protection did not complete")
+                native = client_report["nativeMouseInputs"]
+                driver = await_json(client_evidence_dir / "native-mouse-driver.json")
+                actions = [hit["action"] for hit in native]
+                expected = ["SELECT_CUBONE", "OPEN_CONFIRMATION", "CONFIRM_CHOICE", "OPEN_PAUSE", "DISCONNECT",
+                            "DIRECT_CONNECT", "FILL_SERVER_ADDRESS", "JOIN_SERVER"]
+                require(actions == expected or actions == expected[:5] + ["OPEN_MULTIPLAYER"] + expected[5:],
+                        "Native rejoin used an unexpected input path")
+                require(driver["passed"] is True and driver["method"] == "X11 XTEST"
+                        and driver["events"] == [hit["nativeReceipt"] for hit in native]
+                        and all(hit["nativeReceipt"]["ownedWindowVerified"] is True
+                                and hit["nativeReceipt"]["directScreenInputCall"] is False for hit in native)
+                        and not any(message["status"] == "random_offer" for message in client_report["messages"]),
+                        "Native input receipts differ, used a direct input substitute, or invoked Random")
+                reports.append({"phase": "beta4-grant", "client": phase + "/result.json", "server": first_path.name,
+                                "passed": True, "partyCount": 1, "connectionOrdinal": 1, "serverProcess": "1"})
             elif BETA4_MOUSE:
                 require(client_report["effectiveGuiScale"] == 3
                         and client_report["physicalWidth"] == 1280 and client_report["physicalHeight"] == 720
@@ -500,14 +557,14 @@ try:
             require(capture["jarSha256"] == EXPECTED_JAR and capture["candidateCommit"] == CANDIDATE_COMMIT,
                     "Capture is attributed to another candidate")
             captures.append(capture)
-        reports.append({"phase": phase, "client": phase + "/result.json", "server": server_report_path.name,
+        reports.append({"phase": "beta4-rejoin" if BETA4_REJOIN else phase, "client": phase + "/result.json", "server": server_report_path.name,
                         "passed": True, "partyCount": server_report["partyCount"],
                         "connectionOrdinal": server_report["connectionOrdinalInServerProcess"],
                         "serverProcess": server_report["serverProcess"]})
         print(f"Passed real connection {phase}: actual party count {server_report['partyCount']}; original captures {len(client_report['captures'])}.", flush=True)
     stop_server()
-    require(len(captures) == (3 if COMPACT or BETA4_MOUSE else 4 if FOCUSED_SCALE3 else 11), "Focused original screenshots incomplete")
-    require([item["connectionOrdinal"] for item in reports] == ([1] if FOCUSED_SCALE3 or COMPACT else [1, 2, 3, 1]), "Real server login sequence changed")
+    require(len(captures) == (3 if COMPACT or BETA4_NATIVE else 4 if FOCUSED_SCALE3 else 11), "Focused original screenshots incomplete")
+    require([item["connectionOrdinal"] for item in reports] == ([1, 2] if BETA4_REJOIN else [1] if FOCUSED_SCALE3 or COMPACT else [1, 2, 3, 1]), "Real server login sequence changed")
     verification = {
         "passed": True, "file": artifact.name, "sha256": artifact_hash, "bytes": artifact.stat().st_size,
         "candidateCommit": CANDIDATE_COMMIT, "candidateBuildRun": CANDIDATE_BUILD_RUN,
@@ -523,7 +580,28 @@ try:
                    "Software OpenGL and automated screen inputs", "NeoForge development launcher with packaged production JAR and excluded CI helpers",
                    "Abrupt host power loss is not claimed"]
     }
-    if BETA4_MOUSE:
+    if BETA4_REJOIN:
+        verification.pop("sourceRosterDefaultAndNetworkMappingVerified")
+        verification.update({
+            "scope": "Exact unchanged beta.4: normal native starter confirmation, native Disconnect and Direct Connection rejoin with the same identity on the same dedicated server",
+            "clientProcesses": 1, "freshActualClientConnections": 2, "dedicatedServerProcesses": 1,
+            "nativeDisconnectAndRejoinVerified": True, "samePlayerAcrossNativeRejoin": True,
+            "samePokemonIdentityBeforeAndAfterRejoin": True, "partyCountBeforeDisconnect": 1, "partyCountAfterRejoin": 1,
+            "grantAcknowledgmentsAcrossBothConnections": 1, "starterGrantEligibilityRemainsDenied": True,
+            "noSecondClaimScreenOrOfferAfterRejoin": True, "noStarterReminderAfterRejoin": True,
+            "postRejoinObservedTicks": client_report["postRejoinObservedTicks"],
+            "postRejoinObservedSeconds": client_report["postRejoinObservedSeconds"],
+            "confirmedEntryId": "kanto-cubone", "species": "cobblemon:cubone", "form": "Normal", "level": 10,
+            "candidateJarRebuilt": False, "productionSourceUnchangedFromCandidate": True,
+            "unchangedBundledPresetUsed": True, "privateRosterParityRerun": False,
+            "originalCaptureFiles": [capture["file"] for capture in captures],
+            "reusedWithoutRerun": "Exact beta.4 native mouse/layout run 46941464898 and compact run 46934861304 retained. Prior beta.2 roster/restart run 46833123125 and headless/matrix run 46731529341 retained with their original candidate attribution. No size, overlap, Random, restart or private-roster parity scope rerun.",
+            "limits": ["Approved disposable loopback dedicated server, not a live instance or full Unyielding pack",
+                       "Software OpenGL with native X11 XTEST input, not physical mouse/keyboard hardware",
+                       "NeoForge development launcher with the exact packaged production JAR and excluded CI helpers",
+                       "Post-grant graceful native disconnect/rejoin only; server restart and abrupt interruption are not retested"],
+        })
+    elif BETA4_MOUSE:
         verification.update({
             "scope": "One exact unchanged beta.4 normal native mouse choice at 1280x720 GUI scale 3; XTEST events through the client window, world visibility and reminder clearance",
             "guiScale": 3, "physicalWidth": 1280, "physicalHeight": 720,
@@ -588,12 +666,24 @@ try:
                              "postGrantReconnectProtected": True, "cleanServerRestartProtected": True, "actualAdminPreviewReadOnly": True})
     (client_evidence_dir / "verification.json").write_text(json.dumps(verification, indent=2) + "\n")
     manifest = dict(verification, run="https://github.com/WeepingAngeIs/zEasyer-Cobblemon-Starter-/actions/runs/" + os.environ["GITHUB_RUN_ID"],
-                    namedEvidenceArtifact=("easier-starter-beta4-mouse-evidence-" if BETA4_MOUSE else "easier-starter-compact-clearance-evidence-" if COMPACT_CLEARANCE else "easier-starter-compact-choice-evidence-" if COMPACT else "easier-starter-confirmation-clearance-evidence-" if CLEARANCE else
+                    namedEvidenceArtifact=("easier-starter-beta4-rejoin-evidence-" if BETA4_REJOIN else "easier-starter-beta4-mouse-evidence-" if BETA4_MOUSE else "easier-starter-compact-clearance-evidence-" if COMPACT_CLEARANCE else "easier-starter-compact-choice-evidence-" if COMPACT else "easier-starter-confirmation-clearance-evidence-" if CLEARANCE else
                                            "easier-starter-first-pick-scale-evidence-" if FOCUSED_SCALE3 else "easier-starter-roster-reconnect-evidence-") + os.environ["GITHUB_SHA"],
                     separateVisualDemo=False, syntheticRoster=False, originalCaptures=captures, phases=reports,
                     privacy="Original screenshots and structured results only; private handoff tokens, player/world saves, identity fingerprints and raw logs excluded")
     (client_evidence_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     scenario_description = (
+        ("The unchanged exact beta.4 JAR makes one normal native Cubone grant, then the same actual client process "
+         "uses native Escape, Disconnect, Direct Connection, address typing and Join Server controls. "
+         "The dedicated server stays running and records exactly two logins with the same disposable player identity. "
+         "After at least 12 seconds and 240 client ticks of post-rejoin observation, no new claim screen, offer, "
+         "starter reminder or grant is permitted. The client and both server logout snapshots must agree on "
+         "one original Normal-form level-10 Cubone, the same private Pokemon identity, the committed receipt "
+         "and denied starter eligibility. Native driver receipts identify actual window input; no direct "
+         "screen callbacks, connection methods or service-level reconnect substitute are used. "
+         "The original captures show the first grant, the actual disconnected Minecraft menu and the retained "
+         "party after native rejoin. Existing size/overlap, compact, Random, restart and private-roster parity "
+         "evidence is retained without rerunning those scopes. No private source config is read.\n\n")
+        if BETA4_REJOIN else
         ("The exact existing beta.4 JAR from run 46934861304 is reused without rebuilding. One actual client connects "
          "to the approved disposable dedicated server at 1280x720, GUI scale 3. Three X11 XTEST pointer clicks "
          "select original Kanto Cubone, open Confirm and press Confirm choice. The CI observer only supplies "
@@ -642,7 +732,8 @@ try:
         "and the same party Pokemon/committed receipt after clean restart.\n\n"
     )
     (client_evidence_dir / "README.txt").write_text(
-        ("EASIER STARTER — EXACT BETA.4 NORMAL NATIVE MOUSE EVIDENCE\n\n" if BETA4_MOUSE else
+        ("EASIER STARTER — EXACT BETA.4 NATIVE DISCONNECT AND REJOIN EVIDENCE\n\n" if BETA4_REJOIN else
+         "EASIER STARTER — EXACT BETA.4 NORMAL NATIVE MOUSE EVIDENCE\n\n" if BETA4_MOUSE else
          "EASIER STARTER — NORMAL COMPACT KEYBOARD CHOICE EVIDENCE\n\n" if COMPACT else
          "EASIER STARTER — CONFIRMATION CLEARANCE / GUI SCALE 3 EVIDENCE\n\n" if CLEARANCE else
          "EASIER STARTER — FIRST PICK / GUI SCALE 3 EVIDENCE\n\n" if FOCUSED_SCALE3 else "EASIER STARTER — EXACT SUPPLIED ROSTER / REAL RECONNECT EVIDENCE\n\n")
@@ -657,7 +748,8 @@ try:
         + "\n".join(capture["file"] + " — " + capture["scenario"] for capture in captures) + "\n")
     artifact_audit["verifiedRealClientConnections"] = len(reports)
     artifact_audit["verifiedServerProcesses"] = server_processes
-    print("Exact beta.4 normal native mouse choice passed; original UI captures require visual review." if BETA4_MOUSE else
+    print("Exact beta.4 native disconnect/rejoin passed: same identity, one retained starter, no second claim UI; original captures recorded." if BETA4_REJOIN else
+          "Exact beta.4 normal native mouse choice passed; original UI captures require visual review." if BETA4_MOUSE else
           "Compact beta.4 keyboard/grant assertions passed; original confirmation screenshot requires visual review." if COMPACT_CLEARANCE else
           "Normal compact keyboard starter choice passed on the unchanged beta.3 JAR." if COMPACT else
           "Focused GUI scale 3 confirmation clearance and actual button clicks passed." if CLEARANCE else

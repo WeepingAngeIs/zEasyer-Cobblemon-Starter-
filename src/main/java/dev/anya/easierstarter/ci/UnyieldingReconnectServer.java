@@ -38,7 +38,7 @@ public final class UnyieldingReconnectServer {
         if (!(event.getEntity() instanceof ServerPlayer player) || !"EasierCIBot".equals(player.getGameProfile().getName())) return;
         try {
             String phase = Files.readString(PRIVATE.resolve("current-phase.txt")).trim();
-            require(List.of("before-pick", "choose", "reconnect", "restart", "scale3-confirm", "compact-choice").contains(phase), "Unexpected connection phase");
+            require(List.of("before-pick", "choose", "reconnect", "restart", "scale3-confirm", "compact-choice", "beta4-grant", "beta4-rejoin").contains(phase), "Unexpected connection phase");
             if (firstPlayer == null) firstPlayer = player.getUUID();
             require(firstPlayer.equals(player.getUUID()), "Connection changed player identity");
             require(PHASES.put(player.getUUID(), phase) == null, "Concurrent duplicate fixture login");
@@ -99,6 +99,13 @@ public final class UnyieldingReconnectServer {
                 report.put("form", descriptor.formName());
                 report.put("level", descriptor.level());
                 report.put("committedReceiptMatchesActualParty", true);
+                if ("1".equals(System.getenv("EASIER_STARTER_BETA4_REJOIN"))) {
+                    require(!CobblemonAdapter.isEligible(player) && service.ledger().blocked(player.getUUID()),
+                            "Prior-picked player regained starter eligibility");
+                    report.put("starterGrantEligibilityDenied", true);
+                    report.put("committedLedgerBlocksAnotherGrant", true);
+                    report.put("sameDedicatedServerProcessAcrossRejoin", true);
+                }
                 String fingerprint = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                         .digest(pokemon.getUuid().toString().getBytes(StandardCharsets.UTF_8)));
                 Files.writeString(PRIVATE.resolve("server-identity-" + phase + ".txt"), fingerprint);
@@ -110,8 +117,13 @@ public final class UnyieldingReconnectServer {
         }
         try {
             Files.createDirectories(EVIDENCE);
-            Files.writeString(EVIDENCE.resolve("server-" + (phase == null ? "unknown" : phase) + ".json"),
-                    new GsonBuilder().setPrettyPrinting().create().toJson(report) + "\n");
+            Path target = EVIDENCE.resolve("server-" + (phase == null ? "unknown" : phase) + ".json");
+            String json = new GsonBuilder().setPrettyPrinting().create().toJson(report) + "\n";
+            if ("1".equals(System.getenv("EASIER_STARTER_BETA4_REJOIN"))) {
+                Path temporary = target.resolveSibling(target.getFileName() + ".tmp");
+                Files.writeString(temporary, json);
+                Files.move(temporary, target);
+            } else Files.writeString(target, json);
         } catch (Exception e) { throw new IllegalStateException("Cannot write actual reconnect server result", e); }
     }
     private static void require(boolean condition, String message) { if (!condition) throw new IllegalStateException(message); }

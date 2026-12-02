@@ -28,7 +28,9 @@ import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.toasts.Toast;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.util.FormattedCharSequence;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
@@ -52,8 +54,13 @@ public final class UnyieldingReconnectClient {
     private static final boolean COMPACT = "1".equals(System.getenv("EASIER_STARTER_COMPACT_CHOICE"));
     private static final boolean COMPACT_CLEARANCE = "1".equals(System.getenv("EASIER_STARTER_COMPACT_CLEARANCE"));
     private static final boolean BETA4_MOUSE = "1".equals(System.getenv("EASIER_STARTER_BETA4_MOUSE"));
+    private static final boolean BETA4_REJOIN = "1".equals(System.getenv("EASIER_STARTER_BETA4_REJOIN"));
+    private static final boolean BETA4_NATIVE = BETA4_MOUSE || BETA4_REJOIN;
     private static int nativeMouseSequence;
     private static JsonObject nativeMousePending;
+    private static boolean nativeRejoinRequested;
+    private static int offersAfterRejoin;
+    private static long rejoinObservedNanos;
     private static String phase;
     private static Path output;
     private static Path privateState;
@@ -83,13 +90,16 @@ public final class UnyieldingReconnectClient {
         require(List.of("before-pick", "choose", "reconnect", "restart", SCALE3, "compact-choice").contains(phase), "Unknown focused client phase");
         require(!COMPACT || "compact-choice".equals(phase) && !CLEARANCE, "Compact choice fixture mode is ambiguous");
         require(!COMPACT_CLEARANCE || COMPACT, "Compact clearance requires the compact fixture");
-        require(!BETA4_MOUSE || phase.equals(SCALE3) && !COMPACT && !CLEARANCE,
-                "Beta.4 native mouse scope must run alone at GUI scale 3");
+        require(!BETA4_NATIVE || phase.equals(SCALE3) && !COMPACT && !CLEARANCE,
+                "Beta.4 native input scope must run alone in the existing fixture");
+        require(!BETA4_REJOIN || !BETA4_MOUSE, "Native rejoin must not repeat the mouse layout scope");
         output = Path.of(System.getenv("EASIER_STARTER_RECONNECT_EVIDENCE")).resolve(phase);
         privateState = Path.of(System.getenv("EASIER_STARTER_RECONNECT_PRIVATE"));
         startedNanos = System.nanoTime();
         RESULT.addProperty("phase", phase);
-        RESULT.addProperty("scope", BETA4_MOUSE
+        RESULT.addProperty("scope", BETA4_REJOIN
+                ? "Exact unchanged beta.4; one normal native starter grant, native Disconnect and Direct Connection rejoin in the same client process and dedicated server; preserve one starter with no second claim UI"
+                : BETA4_MOUSE
                 ? "Unchanged packaged beta.4; actual 1280x720 GUI-scale-3 client and dedicated server; native X11 XTEST mouse selection, opening confirmation, and final confirmation"
                 : COMPACT
                 ? (COMPACT_CLEARANCE ? "Exact new packaged beta.4; " : "Unchanged packaged beta.3; ")
@@ -110,7 +120,7 @@ public final class UnyieldingReconnectClient {
         RESULT.add("messages", MESSAGES);
         if (phase.equals(SCALE3)) RESULT.add("actualScreenClickHits", CLICK_HITS);
         if (COMPACT) RESULT.add("actualScreenKeyInputs", KEY_INPUTS);
-        if (BETA4_MOUSE) RESULT.add("nativeMouseInputs", NATIVE_MOUSE_INPUTS);
+        if (BETA4_NATIVE) RESULT.add("nativeMouseInputs", NATIVE_MOUSE_INPUTS);
         Consumer<PickerState> receiver = StarterNetwork.clientReceiver;
         StarterNetwork.clientReceiver = state -> {
             if (state != null) {
@@ -120,6 +130,8 @@ public final class UnyieldingReconnectClient {
                 MESSAGES.add(message);
                 if ("error".equals(state.status())) errors++;
                 if ("success".equals(state.status())) successes++;
+                if (BETA4_REJOIN && nativeRejoinRequested && List.of("offer", "refresh", "random_offer").contains(state.status()))
+                    offersAfterRejoin++;
             }
             receiver.accept(state);
         };
@@ -134,6 +146,10 @@ public final class UnyieldingReconnectClient {
         try {
             require(System.nanoTime() - (joinedNanos == 0 ? startedNanos : joinedNanos) < 240_000_000_000L,
                     "Reconnect phase timed out at " + stage);
+            if (BETA4_REJOIN && nativeRejoinRequested && minecraft.player != null && minecraft.level != null) {
+                require(!claimScreen(minecraft.screen) && offersAfterRejoin == 0 && successes == 1,
+                        "Rejoin reopened a starter claim or produced another grant");
+            }
             switch (stage) {
                 case WAIT_JOIN -> {
                     if (minecraft.player == null || minecraft.level == null || minecraft.getConnection() == null) return;
@@ -185,10 +201,10 @@ public final class UnyieldingReconnectClient {
                 }
                 case OPEN_WAIT -> {
                     if (!settled() || !(minecraft.screen instanceof PickerScreen screen) || !ready(screen)) return;
-                    verifyRoster(screen);
+                    if (!BETA4_REJOIN) verifyRoster(screen);
                     require(!screen.stateForTest().preview(), "Expected eligible player session");
                     noGrant("browsing the exact source roster");
-                    if (BETA4_MOUSE) {
+                    if (BETA4_NATIVE) {
                         require("kanto-voltorb".equals(screen.selectedEntryIdForTest()), "Source first entry changed");
                         require("kanto-cubone".equals(expectedRoster.regions().getFirst().entries().get(1).id())
                                         && "Cubone level=10".equals(expectedRoster.regions().getFirst().entries().get(1).properties()),
@@ -231,7 +247,8 @@ public final class UnyieldingReconnectClient {
                     RESULT.addProperty("selectionMethod", "Three native window mouse clicks: original Cubone, Confirm, Confirm choice; no direct Screen or Button input calls");
                     RESULT.add("namedChoice", GSON.toJsonTree(confirmedView));
                     RESULT.addProperty("nativeSelectionReachedExpectedStableId", true);
-                    capture("beta4-normal-choice.png", "Exact unchanged beta.4: native mouse selected original Cubone at 1280x720 GUI scale 3, world visible, zero grants", Stage.CONFIRM_OPEN, true);
+                    if (BETA4_REJOIN) move(Stage.CONFIRM_OPEN);
+                    else capture("beta4-normal-choice.png", "Exact unchanged beta.4: native mouse selected original Cubone at 1280x720 GUI scale 3, world visible, zero grants", Stage.CONFIRM_OPEN, true);
                 }
                 case COMPACT_NAMED_WAIT -> {
                     PickerScreen screen = picker();
@@ -317,7 +334,7 @@ public final class UnyieldingReconnectClient {
                     finish(true, null);
                 }
                 case CONFIRM_OPEN -> {
-                    if (BETA4_MOUSE) {
+                    if (BETA4_NATIVE) {
                         queueNativeButton(picker(), "OPEN_CONFIRMATION", "Confirm");
                         move(Stage.NATIVE_CONFIRM_WAIT);
                         return;
@@ -344,6 +361,10 @@ public final class UnyieldingReconnectClient {
                 }
                 case CONFIRM_PANEL -> {
                     if (!settled()) return;
+                    if (BETA4_REJOIN) {
+                        move(Stage.NATIVE_COMMIT_START);
+                        return;
+                    }
                     if (BETA4_MOUSE) {
                         verifyConfirmationClearance(picker());
                         capture("beta4-normal-confirmation.png", "Exact unchanged beta.4 at 1280x720 GUI scale 3: world around the foreground card, complete warning and both buttons clear of the visible native reminder", Stage.NATIVE_COMMIT_START, true);
@@ -356,7 +377,7 @@ public final class UnyieldingReconnectClient {
                                     : "Explicit confirmation of the source-roster Random result after a real reconnect", COMPACT ? Stage.COMPACT_KEY_COMMIT : Stage.CONFIRM_CANCEL, true);
                 }
                 case NATIVE_COMMIT_START -> {
-                    verifyConfirmationClearance(picker());
+                    if (!BETA4_REJOIN) verifyConfirmationClearance(picker());
                     noGrant("reading the native mouse confirmation card");
                     require(confirmedView.id().equals(picker().selectedEntryIdForTest())
                                     && confirmedState.inspectionToken().equals(picker().stateForTest().inspectionToken()),
@@ -437,11 +458,102 @@ public final class UnyieldingReconnectClient {
                     writePrivate("granted.json", granted);
                     verifyGrantedParty(granted);
                     RESULT.addProperty(phase.equals(SCALE3) || COMPACT ? "namedCandidateGrantedExactlyOnce" : "visibleRandomCandidateGrantedExactlyOnce", true);
-                    capture(BETA4_MOUSE ? "beta4-normal-after-confirm.png" : COMPACT ? "compact-after-confirm.png" : phase.equals(SCALE3) ? "scale3-after-confirm.png" : "source-after-confirm.png",
-                            BETA4_MOUSE ? "Native mouse final confirmation closed the beta.4 picker and synchronized one exact inspected Cubone level 10"
+                    capture(BETA4_REJOIN ? "before-native-disconnect.png" : BETA4_MOUSE ? "beta4-normal-after-confirm.png" : COMPACT ? "compact-after-confirm.png" : phase.equals(SCALE3) ? "scale3-after-confirm.png" : "source-after-confirm.png",
+                            BETA4_REJOIN ? "Reconnect setup: one normal native confirmation granted the inspected Cubone; same player will disconnect and rejoin this dedicated server"
+                                    : BETA4_MOUSE ? "Native mouse final confirmation closed the beta.4 picker and synchronized one exact inspected Cubone level 10"
                                     : COMPACT ? "Normal keyboard confirmation closed the compact picker and synchronized one exact inspected Cubone level 10"
                                     : phase.equals(SCALE3) ? "Reopened confirmation granted the same Hisuian Zorua once at GUI scale 3; picker closed and party synchronized"
-                                    : "Picker closed after the confirmed full-roster Random choice; actual party and receipt checked separately", Stage.FINISH_WAIT, false);
+                                    : "Picker closed after the confirmed full-roster Random choice; actual party and receipt checked separately", BETA4_REJOIN ? Stage.NATIVE_PAUSE_START : Stage.FINISH_WAIT, false);
+                }
+                case NATIVE_PAUSE_START -> {
+                    require(minecraft.screen == null, "Expected normal gameplay before native Escape");
+                    queueNativeKey("OPEN_PAUSE", "Escape");
+                    move(Stage.NATIVE_PAUSE_WAIT);
+                }
+                case NATIVE_PAUSE_WAIT -> {
+                    if (!settled() || !nativeMouseComplete()) return;
+                    require(screenNamed("PauseScreen"), "Native Escape did not open Minecraft's pause screen");
+                    verifyGrantedParty(readPrivate("granted.json"));
+                    queueNativeButton(minecraft.screen, "DISCONNECT", "Disconnect");
+                    move(Stage.NATIVE_DISCONNECT_WAIT);
+                }
+                case NATIVE_DISCONNECT_WAIT -> {
+                    if (!settled() || !nativeMouseComplete()) return;
+                    if (minecraft.level != null || minecraft.player != null || minecraft.getConnection() != null) return;
+                    Path firstLogout = output.getParent().resolve("server-beta4-grant.json");
+                    if (!Files.isRegularFile(firstLogout)) return;
+                    JsonObject logout = JsonParser.parseString(Files.readString(firstLogout)).getAsJsonObject();
+                    require(logout.get("passed").getAsBoolean() && logout.get("connectionOrdinalInServerProcess").getAsInt() == 1
+                                    && logout.get("partyCount").getAsInt() == 1 && "COMMITTED".equals(logout.get("receiptState").getAsString()),
+                            "Native Disconnect did not produce the first real server logout with one committed starter");
+                    require(screenNamed("JoinMultiplayerScreen") || screenNamed("TitleScreen"),
+                            "Native Disconnect reached an unexpected Minecraft screen");
+                    RESULT.addProperty("nativeDisconnectClosedConnection", true);
+                    RESULT.addProperty("firstRealServerLogoutVerified", true);
+                    RESULT.addProperty("disconnectedScreen", minecraft.screen.getClass().getSimpleName());
+                    capture("native-disconnected.png", "Actual Minecraft menu after native Disconnect; client world/connection absent and dedicated server observed logout with one committed starter", Stage.NATIVE_SERVER_MENU, false);
+                }
+                case NATIVE_SERVER_MENU -> {
+                    if (screenNamed("TitleScreen")) {
+                        queueNativeButton(minecraft.screen, "OPEN_MULTIPLAYER", "Multiplayer");
+                        move(Stage.NATIVE_MULTIPLAYER_WAIT);
+                    } else {
+                        require(screenNamed("JoinMultiplayerScreen"), "Expected the native multiplayer screen");
+                        queueNativeButton(minecraft.screen, "DIRECT_CONNECT", "Direct Connection");
+                        move(Stage.NATIVE_DIRECT_WAIT);
+                    }
+                }
+                case NATIVE_MULTIPLAYER_WAIT -> {
+                    if (!settled() || !nativeMouseComplete()) return;
+                    require(screenNamed("JoinMultiplayerScreen"), "Native Multiplayer click did not open the server list");
+                    move(Stage.NATIVE_SERVER_MENU);
+                }
+                case NATIVE_DIRECT_WAIT -> {
+                    if (!settled() || !nativeMouseComplete()) return;
+                    require(screenNamed("DirectJoinServerScreen"), "Native Direct Connection click did not open the address screen");
+                    EditBox address = serverAddressBox();
+                    queueNativeMouse(minecraft.screen, "FILL_SERVER_ADDRESS",
+                            new PickerLayout.Rect(address.getX(), address.getY(), address.getWidth(), address.getHeight()));
+                    move(Stage.NATIVE_ADDRESS_WAIT);
+                }
+                case NATIVE_ADDRESS_WAIT -> {
+                    if (!settled() || !nativeMouseComplete()) return;
+                    require("127.0.0.1:25565".equals(serverAddressBox().getValue()), "Native typing did not enter the approved loopback server");
+                    Files.writeString(privateState.resolve("current-phase.txt"), "beta4-rejoin");
+                    nativeRejoinRequested = true;
+                    RESULT.addProperty("nativeLoopbackAddressEntered", true);
+                    queueNativeButton(minecraft.screen, "JOIN_SERVER", "Join Server");
+                    move(Stage.NATIVE_REJOIN_WAIT);
+                }
+                case NATIVE_REJOIN_WAIT -> {
+                    if (!settled() || !nativeMouseComplete() || minecraft.player == null || minecraft.level == null
+                            || minecraft.getConnection() == null || party() == null || party().isEmpty() || minecraft.screen != null) return;
+                    verifyGrantedParty(readPrivate("granted.json"));
+                    require(minecraft.screen == null, "Rejoin did not return to ordinary gameplay");
+                    RESULT.addProperty("nativeRejoinConnectedSameIdentity", true);
+                    rejoinObservedNanos = System.nanoTime();
+                    move(Stage.NATIVE_REJOIN_OBSERVE);
+                }
+                case NATIVE_REJOIN_OBSERVE -> {
+                    require(minecraft.player != null && minecraft.level != null && minecraft.getConnection() != null,
+                            "Client disconnected during post-rejoin observation");
+                    verifyGrantedParty(readPrivate("granted.json"));
+                    if (ticks - stageTick < 240 || System.nanoTime() - rejoinObservedNanos < 12_000_000_000L) return;
+                    require(minecraft.screen == null && offersAfterRejoin == 0 && successes == 1 && errors == 0,
+                            "Rejoin produced a claim UI, offer, grant or error");
+                    CobblemonToast toast = CobblemonClient.INSTANCE.getOverlay().getStarterToast();
+                    require(minecraft.getToasts().getToast(CobblemonToast.class, Toast.NO_TOKEN) != toast
+                                    || objectField(toast, "nextVisibility") != Toast.Visibility.SHOW,
+                            "Prior-picked player still has a visible starter reminder after rejoin");
+                    RESULT.addProperty("noSecondClaimScreenOrOfferAfterRejoin", true);
+                    RESULT.addProperty("postRejoinOfferCount", offersAfterRejoin);
+                    RESULT.addProperty("postRejoinClaimScreensObserved", 0);
+                    RESULT.addProperty("noStarterReminderAfterRejoin", true);
+                    RESULT.addProperty("starterCountAfterRejoin", party().size());
+                    RESULT.addProperty("postRejoinObservedTicks", ticks - stageTick);
+                    RESULT.addProperty("postRejoinObservedSeconds", (System.nanoTime() - rejoinObservedNanos) / 1_000_000_000.0);
+                    RESULT.addProperty("sameClientProcessAcrossNativeRejoin", true);
+                    capture("after-native-rejoin.png", "Same player after native rejoin: ordinary gameplay, no starter claim UI or reminder, and the same one Cubone after at least 12 seconds of observation", Stage.FINISH_WAIT, false);
                 }
                 case POST_REPLAY_START -> {
                     JsonObject granted = readPrivate("granted.json");
@@ -522,7 +634,7 @@ public final class UnyieldingReconnectClient {
     }
 
     private static void selectByUi(String regionId, String entryId) throws Exception {
-        require(!BETA4_MOUSE, "Native mouse scope must not call direct screen input helpers");
+        require(!BETA4_NATIVE, "Native input scope must not call direct screen input helpers");
         PickerScreen screen = picker();
         PickerLayout.Rect viewport = (PickerLayout.Rect) field(screen, "regionViewport");
         double x = viewport.x() + viewport.width() / 2.0, y = viewport.y() + viewport.height() / 2.0;
@@ -709,14 +821,43 @@ public final class UnyieldingReconnectClient {
         RESULT.add("confirmationClearance", evidence);
     }
 
-    /** Queue a physical-window click; the external XTEST driver delivers it through GLFW. */
-    private static void queueNativeMouse(PickerScreen screen, String action, PickerLayout.Rect target) throws Exception {
-        require(BETA4_MOUSE && nativeMousePending == null, "Unexpected or overlapping native input");
+    private static boolean screenNamed(String name) {
+        Screen screen = Minecraft.getInstance().screen;
+        return screen != null && name.equals(screen.getClass().getSimpleName());
+    }
+
+    private static boolean claimScreen(Screen screen) {
+        if (screen instanceof PickerScreen) return true;
+        for (Class<?> type = screen == null ? null : screen.getClass(); type != null; type = type.getSuperclass())
+            if (type.getName().endsWith(".StarterSelectionScreen")) return true;
+        return false;
+    }
+
+    private static EditBox serverAddressBox() {
+        require(screenNamed("DirectJoinServerScreen"), "Expected the native Direct Connection address field");
+        var fields = Minecraft.getInstance().screen.children().stream().filter(EditBox.class::isInstance)
+                .map(EditBox.class::cast).filter(field -> field.visible && field.active).toList();
+        require(fields.size() == 1, "Native server address field is ambiguous");
+        return fields.getFirst();
+    }
+
+    /** Queue native input only; no screen, network disconnect, or connection method is invoked. */
+    private static void queueNativeKey(String action, String key) throws Exception {
+        require(BETA4_REJOIN && "OPEN_PAUSE".equals(action) && "Escape".equals(key), "Unapproved native key request");
+        queueNativeInput(null, action, new PickerLayout.Rect(0, 0, 1, 1), "key");
+    }
+
+    private static void queueNativeMouse(Screen screen, String action, PickerLayout.Rect target) throws Exception {
+        queueNativeInput(screen, action, target, "FILL_SERVER_ADDRESS".equals(action) ? "address" : "mouse");
+    }
+
+    private static void queueNativeInput(Screen screen, String action, PickerLayout.Rect target, String kind) throws Exception {
+        require(BETA4_NATIVE && nativeMousePending == null, "Unexpected or overlapping native input");
         var window = Minecraft.getInstance().getWindow();
         require(window.getWidth() == 1280 && window.getHeight() == 720 && window.getGuiScale() == 3,
                 "Native mouse fixture size or scale changed");
-        require(target.x() >= 0 && target.y() >= 0 && target.right() <= screen.width
-                        && target.bottom() <= screen.height && target.width() > 0 && target.height() > 0,
+        require(target.x() >= 0 && target.y() >= 0 && target.right() <= window.getGuiScaledWidth()
+                        && target.bottom() <= window.getGuiScaledHeight() && target.width() > 0 && target.height() > 0,
                 "Native click target is outside the visible screen");
         double guiX = target.x() + target.width() / 2, guiY = target.y() + target.height() / 2;
         int pixelX = (int) Math.floor(guiX * window.getWidth() / window.getGuiScaledWidth());
@@ -724,6 +865,9 @@ public final class UnyieldingReconnectClient {
         JsonObject input = new JsonObject();
         input.addProperty("sequence", ++nativeMouseSequence);
         input.addProperty("action", action);
+        input.addProperty("inputType", kind);
+        if ("key".equals(kind)) input.addProperty("key", "Escape");
+        input.addProperty("screenBefore", screen == null ? "gameplay" : screen.getClass().getSimpleName());
         input.addProperty("pixelX", pixelX);
         input.addProperty("pixelY", pixelY);
         input.addProperty("expectedWidth", 1280);
@@ -732,9 +876,9 @@ public final class UnyieldingReconnectClient {
         input.addProperty("guiX", guiX);
         input.addProperty("guiY", guiY);
         input.add("targetBounds", GSON.toJsonTree(target));
-        input.addProperty("selectedBefore", screen.selectedEntryIdForTest());
+        input.addProperty("selectedBefore", screen instanceof PickerScreen picker ? picker.selectedEntryIdForTest() : "none");
         input.addProperty("fullyInsideWindow", true);
-        if ("CONFIRM_CHOICE".equals(action)) {
+        if ("CONFIRM_CHOICE".equals(action) && !BETA4_REJOIN) {
             int reservedLeft = window.getGuiScaledWidth() - CobblemonClient.INSTANCE.getOverlay().getStarterToast().width();
             require(target.right() < reservedLeft, "Final native click target overlaps the reminder column");
             input.addProperty("outsideNativeReminderColumn", true);
@@ -747,13 +891,13 @@ public final class UnyieldingReconnectClient {
         Files.move(temporary, privateState.resolve(stem + ".request.json"));
     }
 
-    private static void queueNativeButton(PickerScreen screen, String action, String name) throws Exception {
+    private static void queueNativeButton(Screen screen, String action, String name) throws Exception {
         Button button = findButton(screen, name);
         queueNativeMouse(screen, action, new PickerLayout.Rect(button.getX(), button.getY(), button.getWidth(), button.getHeight()));
     }
 
     private static boolean nativeMouseComplete() throws Exception {
-        require(BETA4_MOUSE, "Native acknowledgement read outside its scope");
+        require(BETA4_NATIVE, "Native acknowledgement read outside its scope");
         if (nativeMousePending == null) return true;
         int sequence = nativeMousePending.get("sequence").getAsInt();
         Path receiptPath = privateState.resolve("native-mouse-" + sequence + ".ack.json");
@@ -764,9 +908,12 @@ public final class UnyieldingReconnectClient {
                         && receipt.get("pixelX").getAsInt() == nativeMousePending.get("pixelX").getAsInt()
                         && receipt.get("pixelY").getAsInt() == nativeMousePending.get("pixelY").getAsInt()
                         && receipt.get("windowWidth").getAsInt() == 1280 && receipt.get("windowHeight").getAsInt() == 720
+                        && nativeMousePending.get("inputType").getAsString().equals(receipt.get("inputType").getAsString())
                         && "X11 XTEST".equals(receipt.get("method").getAsString()),
                 "Native mouse receipt differs from the visible target");
         nativeMousePending.add("nativeReceipt", receipt);
+        nativeMousePending.addProperty("screenAfter", Minecraft.getInstance().screen == null
+                ? "gameplay" : Minecraft.getInstance().screen.getClass().getSimpleName());
         nativeMousePending.addProperty("selectedAfter", Minecraft.getInstance().screen instanceof PickerScreen picker
                 ? picker.selectedEntryIdForTest() : confirmedView.id());
         NATIVE_MOUSE_INPUTS.add(nativeMousePending);
@@ -778,7 +925,7 @@ public final class UnyieldingReconnectClient {
         return screen.getFocused() instanceof Button button ? button.getMessage().getString() : "none";
     }
     private static void pressKey(PickerScreen screen, int key, String action) {
-        require(!BETA4_MOUSE, "Native mouse scope must not use keyboard helpers");
+        require(!BETA4_NATIVE, "Native input scope must not use direct keyboard helpers");
         require(COMPACT, "Unexpected compact keyboard input in another scope");
         JsonObject input = new JsonObject();
         input.addProperty("action", action);
@@ -800,13 +947,13 @@ public final class UnyieldingReconnectClient {
         } else require(returned, "Actual screen did not handle keyboard input: " + action);
     }
 
-    private static Button findButton(PickerScreen screen, String text) {
+    private static Button findButton(Screen screen, String text) {
         return screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
                 .filter(candidate -> candidate.visible && candidate.active && text.equals(candidate.getMessage().getString()))
                 .findFirst().orElseThrow(() -> new IllegalStateException("Active button missing: " + text));
     }
     private static void clickButton(PickerScreen screen, String text) {
-        require(!BETA4_MOUSE, "Native mouse scope must not call screen.mouseClicked directly");
+        require(!BETA4_NATIVE, "Native input scope must not call screen.mouseClicked directly");
         Button button = findButton(screen, text);
         double x = button.getX() + button.getWidth() / 2.0, y = button.getY() + button.getHeight() / 2.0;
         if (phase.equals(SCALE3)) {
@@ -845,6 +992,10 @@ public final class UnyieldingReconnectClient {
     }
     private static void frame(RenderFrameEvent.Post event) {
         if (finished) return;
+        if (BETA4_REJOIN && nativeRejoinRequested && claimScreen(Minecraft.getInstance().screen)) {
+            finish(false, new IllegalStateException("A second claim screen was rendered after native rejoin"));
+            return;
+        }
         frames++;
         if (stage != Stage.CAPTURE_WAIT || frames <= stageFrame + 2) return;
         Minecraft minecraft = Minecraft.getInstance();
@@ -868,9 +1019,13 @@ public final class UnyieldingReconnectClient {
             capture.addProperty("physicalWidth", minecraft.getWindow().getWidth());
             capture.addProperty("physicalHeight", minecraft.getWindow().getHeight());
             capture.addProperty("guiScale", minecraft.getWindow().getGuiScale());
-            if (BETA4_MOUSE) {
-                require(minecraft.level != null && minecraft.player != null, "Actual game world is absent during the capture");
-                capture.addProperty("worldAttachedDuringCapture", true);
+            if (BETA4_NATIVE) {
+                boolean worldAttached = minecraft.level != null && minecraft.player != null;
+                boolean disconnectedCapture = BETA4_REJOIN && "native-disconnected.png".equals(captureName);
+                require(disconnectedCapture ? !worldAttached && minecraft.getConnection() == null : worldAttached,
+                        "Capture does not match its connected/disconnected state");
+                capture.addProperty("worldAttachedDuringCapture", worldAttached);
+                capture.addProperty("screen", minecraft.screen == null ? "gameplay" : minecraft.screen.getClass().getSimpleName());
                 capture.addProperty("inputRoute", "Native X11 XTEST events delivered through the Minecraft window");
             }
             if (minecraft.screen instanceof PickerScreen screen) {
@@ -909,6 +1064,8 @@ public final class UnyieldingReconnectClient {
         WAIT_JOIN, SETUP_WAIT, STALE_WAIT, OPEN_WAIT, SELECT_ALOLA, ALOLA_WAIT, SELECT_GALAR, GALAR_WAIT,
         SELECT_PALDEA, PALDEA_WAIT, RANDOM_START, RANDOM_WAIT, SAVE_UNCONFIRMED, CONFIRM_OPEN, CONFIRM_PANEL,
         CONFIRM_CANCEL, SCALE3_NAMED_WAIT, SCALE3_CANCEL_SETTLE, COMPACT_NAMED_WAIT, COMPACT_KEY_COMMIT, NATIVE_NAMED_WAIT, NATIVE_CONFIRM_WAIT, NATIVE_COMMIT_START, NATIVE_COMMIT_WAIT, CONFIRM_COMMIT, CONFIRM_REOPEN_WAIT, GRANT_WAIT, POST_REPLAY_START, POST_REPLAY_WAIT, ADMIN_OPEN,
-        ADMIN_WAIT, ADMIN_FORM_WAIT, ADMIN_FORGE, ADMIN_FORGE_WAIT, FINISH_WAIT, CAPTURE_WAIT
+        ADMIN_WAIT, ADMIN_FORM_WAIT, ADMIN_FORGE, ADMIN_FORGE_WAIT, FINISH_WAIT, CAPTURE_WAIT,
+        NATIVE_PAUSE_START, NATIVE_PAUSE_WAIT, NATIVE_DISCONNECT_WAIT, NATIVE_SERVER_MENU, NATIVE_MULTIPLAYER_WAIT,
+        NATIVE_DIRECT_WAIT, NATIVE_ADDRESS_WAIT, NATIVE_REJOIN_WAIT, NATIVE_REJOIN_OBSERVE
     }
 }
