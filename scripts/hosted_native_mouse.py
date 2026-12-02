@@ -115,11 +115,13 @@ try:
             raise RuntimeError("Native window resized during a click")
         receipt = {"passed": True, "sequence": sequence, "action": request["action"],
                    "method": "X11 XTEST", "inputType": kind, "pixelX": x, "pixelY": y,
-                   "windowWidth": 1280, "windowHeight": 720, "button": None if kind == "key" else 1,
+                   "windowWidth": 1280, "windowHeight": 720,
                    "pressReleasePairs": 0 if kind == "key" else 1, "ownedWindowVerified": True,
                    "directScreenInputCall": False}
         if kind == "key":
             receipt["key"] = "Escape"
+        else:
+            receipt["button"] = 1
         if kind == "address":
             receipt["fixedLoopbackAddressTyped"] = True
         records.append(receipt)

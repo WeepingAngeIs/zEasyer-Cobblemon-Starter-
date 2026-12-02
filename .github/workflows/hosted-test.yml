@@ -9,7 +9,7 @@ on:
         required: true
         default: 'full'
         type: choice
-        options: [full, roster-reconnect, first-pick-scale, confirmation-clearance, compact-choice, compact-clearance, beta4-mouse, beta4-rejoin]
+        options: [full, roster-reconnect, first-pick-scale, confirmation-clearance, compact-choice, compact-clearance, beta4-mouse, beta4-rejoin, beta4-rejoin-receipts]
 permissions:
   contents: read
   actions: read
@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   verify:
-    if: ${{ !contains(github.event.head_commit.message, '[roster-reconnect]') && !contains(github.event.head_commit.message, '[first-pick-scale]') && !contains(github.event.head_commit.message, '[confirmation-clearance]') && !contains(github.event.head_commit.message, '[compact-choice]') && !contains(github.event.head_commit.message, '[compact-clearance]') && !contains(github.event.head_commit.message, '[beta4-mouse]') && !contains(github.event.head_commit.message, '[beta4-rejoin]') && inputs.scope != 'roster-reconnect' && inputs.scope != 'first-pick-scale' && inputs.scope != 'confirmation-clearance' && inputs.scope != 'compact-choice' && inputs.scope != 'compact-clearance' && inputs.scope != 'beta4-mouse' && inputs.scope != 'beta4-rejoin' }}
+    if: ${{ !contains(github.event.head_commit.message, '[roster-reconnect]') && !contains(github.event.head_commit.message, '[first-pick-scale]') && !contains(github.event.head_commit.message, '[confirmation-clearance]') && !contains(github.event.head_commit.message, '[compact-choice]') && !contains(github.event.head_commit.message, '[compact-clearance]') && !contains(github.event.head_commit.message, '[beta4-mouse]') && !contains(github.event.head_commit.message, '[beta4-rejoin]') && !contains(github.event.head_commit.message, '[beta4-rejoin-receipts]') && inputs.scope != 'roster-reconnect' && inputs.scope != 'first-pick-scale' && inputs.scope != 'confirmation-clearance' && inputs.scope != 'compact-choice' && inputs.scope != 'compact-clearance' && inputs.scope != 'beta4-mouse' && inputs.scope != 'beta4-rejoin' && inputs.scope != 'beta4-rejoin-receipts' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -602,6 +602,73 @@ jobs:
           EASIER_STARTER_FIRST_PICK_SCALE: '3'
           EASIER_STARTER_BETA4_REJOIN: '1'
         run: python3 scripts/hosted_reconnect.py
+      - name: Upload unchanged candidate with its native rejoin receipt
+        uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: easier-starter-beta4-rejoin-tested-${{ github.sha }}
+          path: |
+            build/libs/*.jar
+            build/beta4-rejoin-evidence/verification.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload one named original native rejoin evidence artifact
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: easier-starter-beta4-rejoin-evidence-${{ github.sha }}
+          path: build/beta4-rejoin-evidence/
+          if-no-files-found: warn
+          retention-days: 30
+
+  beta4-rejoin-receipts:
+    if: ${{ contains(github.event.head_commit.message, '[beta4-rejoin-receipts]') || inputs.scope == 'beta4-rejoin-receipts' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Require exact beta.4 production source, roster and approved dependency pins
+        run: >-
+          git diff --exit-code 490d6ab7a326aba9ec60630cf551bb0deba77008 HEAD --
+          src/main/java src/main/resources build.gradle settings.gradle gradle.properties
+          ':!src/main/java/dev/anya/easierstarter/ci'
+      - name: Reuse the exact tested beta.4 JAR
+        uses: actions/download-artifact@v4
+        with:
+          name: easier-starter-compact-clearance-tested-490d6ab7a326aba9ec60630cf551bb0deba77008
+          run-id: 46934861304
+          github-token: ${{ github.token }}
+          path: build/beta4-input
+      - name: Verify candidate fingerprint and original successful receipt
+        shell: python
+        run: |
+          import pathlib, hashlib, json, shutil
+          root=pathlib.Path('build/beta4-input')
+          jars=list(root.rglob('Easier-Cobblemon-Starter-0.1.0-beta.4.jar'))
+          receipts=list(root.rglob('verification.json'))
+          assert len(jars)==len(receipts)==1
+          jar=jars[0]
+          digest=hashlib.sha256(jar.read_bytes()).hexdigest()
+          assert digest=='5a53efab74e81e8abc8cbf30ad76a34c32f1fc0c0369a62bc225bea4309a635b'
+          assert jar.stat().st_size==108683
+          receipt=json.loads(receipts[0].read_text())
+          assert receipt['passed'] is True and receipt['sha256']==digest
+          assert receipt['candidateCommit']=='490d6ab7a326aba9ec60630cf551bb0deba77008'
+          assert receipt['candidateBuildRun']=='46934861304'
+          pathlib.Path('build/libs').mkdir(parents=True,exist_ok=True)
+          shutil.copyfile(jar,pathlib.Path('build/libs')/jar.name)
+          print('Reusing exact beta.4:',digest)
+      - name: Reuse completed rendered rejoin evidence without rerunning the client
+        uses: actions/download-artifact@v4
+        with:
+          name: easier-starter-beta4-rejoin-evidence-fbc19936fce0d1115e29d84fec6117fec43bbbfa
+          run-id: 46991315359
+          github-token: ${{ github.token }}
+          path: build/rejoin-original
+      - name: Verify pinned originals and the single optional Escape button representation
+        run: python3 scripts/reconcile_native_rejoin_evidence.py
       - name: Upload unchanged candidate with its native rejoin receipt
         uses: actions/upload-artifact@v4
         if: success()
