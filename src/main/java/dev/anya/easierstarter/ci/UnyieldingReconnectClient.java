@@ -56,7 +56,10 @@ public final class UnyieldingReconnectClient {
     private static final boolean BETA4_MOUSE = "1".equals(System.getenv("EASIER_STARTER_BETA4_MOUSE"));
     private static final boolean BETA4_REJOIN = "1".equals(System.getenv("EASIER_STARTER_BETA4_REJOIN"));
     private static final boolean BETA4_RANDOM = "1".equals(System.getenv("EASIER_STARTER_BETA4_RANDOM"));
-    private static final boolean BETA4_NATIVE = BETA4_MOUSE || BETA4_REJOIN || BETA4_RANDOM;
+    private static final boolean BETA4_BACK = "1".equals(System.getenv("EASIER_STARTER_BETA4_BACK"));
+    private static final boolean BETA4_NATIVE = BETA4_MOUSE || BETA4_REJOIN || BETA4_RANDOM || BETA4_BACK;
+    private static PickerState cancelledState;
+    private static PickerState.EntryView cancelledView;
     private static PickerState nativeRandomOffer;
     private static int nativeRandomOffers;
     private static int nativeMouseSequence;
@@ -97,11 +100,15 @@ public final class UnyieldingReconnectClient {
                 "Beta.4 native input scope must run alone in the existing fixture");
         require(!BETA4_REJOIN || !BETA4_MOUSE, "Native rejoin must not repeat the mouse layout scope");
         require(!BETA4_RANDOM || !BETA4_REJOIN && !BETA4_MOUSE, "Native Random must run as its own focused scope");
+        require(!BETA4_BACK || !BETA4_RANDOM && !BETA4_REJOIN && !BETA4_MOUSE,
+                "Native Back and reselection must run as its own focused scope");
         output = Path.of(System.getenv("EASIER_STARTER_RECONNECT_EVIDENCE")).resolve(phase);
         privateState = Path.of(System.getenv("EASIER_STARTER_RECONNECT_PRIVATE"));
         startedNanos = System.nanoTime();
         RESULT.addProperty("phase", phase);
-        RESULT.addProperty("scope", BETA4_RANDOM
+        RESULT.addProperty("scope", BETA4_BACK
+                ? "Exact unchanged beta.4; native confirmation Back returns without a grant, then native selection and confirmation grants only the different starter"
+                : BETA4_RANDOM
                 ? "Exact unchanged beta.4; one ordinary native Random click, visible offered starter, Confirm and Confirm choice; same inspected Pokemon granted once from the supplied bundled roster"
                 : BETA4_REJOIN
                 ? "Exact unchanged beta.4; one normal native starter grant, native Disconnect and Direct Connection rejoin in the same client process and dedicated server; preserve one starter with no second claim UI"
@@ -211,10 +218,20 @@ public final class UnyieldingReconnectClient {
                 }
                 case OPEN_WAIT -> {
                     if (!settled() || !(minecraft.screen instanceof PickerScreen screen) || !ready(screen)) return;
-                    if (!BETA4_REJOIN && !BETA4_RANDOM) verifyRoster(screen);
+                    if (!BETA4_REJOIN && !BETA4_RANDOM && !BETA4_BACK) verifyRoster(screen);
                     require(!screen.stateForTest().preview(), "Expected eligible player session");
                     noGrant("browsing the exact source roster");
-                    if (BETA4_RANDOM) {
+                    if (BETA4_BACK) {
+                        require("kanto-voltorb".equals(screen.selectedEntryIdForTest()), "Initial supplied starter changed");
+                        cancelledState = screen.stateForTest();
+                        cancelledView = cancelledState.entries().get(screen.selectedEntryIdForTest());
+                        require("cobblemon:voltorb".equals(cancelledView.speciesId()) && cancelledView.level() == 10
+                                        && screen.modelViewForTest().equals(cancelledView),
+                                "Initial Voltorb preview and server inspection disagree");
+                        RESULT.add("cancelledChoice", GSON.toJsonTree(cancelledView));
+                        queueNativeButton(screen, "OPEN_FIRST_CONFIRMATION", "Confirm");
+                        move(Stage.BACK_FIRST_CONFIRM_WAIT);
+                    } else if (BETA4_RANDOM) {
                         queueNativeButton(screen, "RANDOM_PICK", "Random");
                         move(Stage.RANDOM_WAIT);
                     } else if (BETA4_NATIVE) {
@@ -248,19 +265,71 @@ public final class UnyieldingReconnectClient {
                         move(Stage.RANDOM_START);
                     }
                 }
+                case BACK_FIRST_CONFIRM_WAIT -> {
+                    if (!settled() || !nativeMouseComplete()) return;
+                    require(Boolean.TRUE.equals(field(picker(), "confirming"))
+                                    && cancelledView.id().equals(picker().selectedEntryIdForTest())
+                                    && cancelledState.inspectionToken().equals(picker().stateForTest().inspectionToken()),
+                            "Initial native confirmation changed the candidate");
+                    noGrant("opening the first confirmation before native Back");
+                    RESULT.addProperty("firstNativeConfirmationOpenedWithoutGrant", true);
+                    capture("beta4-back-first-confirmation.png", "Native Confirm shows original Voltorb before Back; no starter has been granted", Stage.BACK_CANCEL_START, true);
+                }
+                case BACK_CANCEL_START -> {
+                    if (!settled()) return;
+                    queueNativeButton(picker(), "CANCEL_BACK", "Back");
+                    move(Stage.BACK_CANCEL_WAIT);
+                }
+                case BACK_CANCEL_WAIT -> {
+                    PickerScreen screen = picker();
+                    if (!settled() || !ready(screen) || !nativeMouseComplete()) return;
+                    require(Boolean.FALSE.equals(field(screen, "confirming"))
+                                    && cancelledView.id().equals(screen.selectedEntryIdForTest())
+                                    && cancelledState.inspectionToken().equals(screen.stateForTest().inspectionToken())
+                                    && screen.modelViewForTest().equals(cancelledView),
+                            "Native Back did not return to the same ungranted picker candidate");
+                    noGrant("returning to the picker through native Back");
+                    RESULT.addProperty("nativeBackReturnedToPickerWithoutGrant", true);
+                    RESULT.addProperty("nativeBackRetainedExactInspectionAndEntry", true);
+                    RESULT.addProperty("partyCountAfterBack", party().size());
+                    RESULT.addProperty("grantAcknowledgmentsAfterBack", successes);
+                    capture("beta4-back-returned-picker.png", "Native Back returned to the Voltorb picker with the same inspection and an empty party; no grant", Stage.BACK_SELECT_NEW, true);
+                }
+                case BACK_SELECT_NEW -> {
+                    PickerScreen screen = picker();
+                    if (!settled() || !ready(screen)) return;
+                    noGrant("choosing a different starter after native Back");
+                    require("kanto-cubone".equals(expectedRoster.regions().getFirst().entries().get(1).id())
+                                    && "Cubone level=10".equals(expectedRoster.regions().getFirst().entries().get(1).properties()),
+                            "Replacement supplied Cubone entry changed");
+                    var target = screen.layoutForTest().cellBounds(1).intersection(screen.layoutForTest().viewport());
+                    require(target.width() >= 12 && screen.layoutForTest().hitTest(target.x() + target.width() / 2,
+                            target.y() + target.height() / 2) == 1, "Replacement Cubone is not a visible native target");
+                    queueNativeMouse(screen, "SELECT_CUBONE", target);
+                    move(Stage.NATIVE_NAMED_WAIT);
+                }
                 case NATIVE_NAMED_WAIT -> {
                     PickerScreen screen = picker();
-                    if (!settled() || !nativeMouseComplete() || !ready(screen)) return;
+                    if (!settled() || !ready(screen) || !nativeMouseComplete()) return;
                     confirmedState = screen.stateForTest();
                     confirmedView = confirmedState.entries().get(screen.selectedEntryIdForTest());
                     require("kanto-cubone".equals(confirmedView.id()) && "cobblemon:cubone".equals(confirmedView.speciesId())
                                     && confirmedView.level() == 10 && screen.modelViewForTest().equals(confirmedView),
                             "Native selection, inspection and visible model disagree");
                     noGrant("browsing after the native Cubone click");
-                    RESULT.addProperty("selectionMethod", "Three native window mouse clicks: original Cubone, Confirm, Confirm choice; no direct Screen or Button input calls");
+                    RESULT.addProperty("selectionMethod", BETA4_BACK
+                            ? "Five native X11 XTEST clicks: Confirm original Voltorb, Back, choose Cubone, Confirm, Confirm choice"
+                            : "Three native window mouse clicks: original Cubone, Confirm, Confirm choice; no direct Screen or Button input calls");
                     RESULT.add("namedChoice", GSON.toJsonTree(confirmedView));
                     RESULT.addProperty("nativeSelectionReachedExpectedStableId", true);
-                    if (BETA4_REJOIN) move(Stage.CONFIRM_OPEN);
+                    if (BETA4_BACK) {
+                        require(!cancelledView.id().equals(confirmedView.id())
+                                        && !cancelledView.speciesId().equals(confirmedView.speciesId())
+                                        && !cancelledState.inspectionToken().equals(confirmedState.inspectionToken()),
+                                "Reselection retained the cancelled candidate");
+                        RESULT.addProperty("nativeReselectionChangedStableEntryAndInspection", true);
+                        move(Stage.CONFIRM_OPEN);
+                    } else if (BETA4_REJOIN) move(Stage.CONFIRM_OPEN);
                     else capture("beta4-normal-choice.png", "Exact unchanged beta.4: native mouse selected original Cubone at 1280x720 GUI scale 3, world visible, zero grants", Stage.CONFIRM_OPEN, true);
                 }
                 case COMPACT_NAMED_WAIT -> {
@@ -395,6 +464,15 @@ public final class UnyieldingReconnectClient {
                 }
                 case CONFIRM_PANEL -> {
                     if (!settled()) return;
+                    if (BETA4_BACK) {
+                        require(confirmedView.id().equals(picker().selectedEntryIdForTest())
+                                        && confirmedState.inspectionToken().equals(picker().stateForTest().inspectionToken()),
+                                "Replacement confirmation changed the visible Cubone");
+                        noGrant("showing the replacement starter confirmation");
+                        RESULT.addProperty("nativeReplacementConfirmationPreservesChoice", true);
+                        capture("beta4-back-new-confirmation.png", "After native Back and choosing Cubone, native Confirm shows only the new inspected starter; still no grant", Stage.NATIVE_COMMIT_START, true);
+                        return;
+                    }
                     if (BETA4_RANDOM) {
                         require(confirmedView.id().equals(picker().selectedEntryIdForTest())
                                         && confirmedState.inspectionToken().equals(picker().stateForTest().inspectionToken()),
@@ -420,7 +498,7 @@ public final class UnyieldingReconnectClient {
                                     : "Explicit confirmation of the source-roster Random result after a real reconnect", COMPACT ? Stage.COMPACT_KEY_COMMIT : Stage.CONFIRM_CANCEL, true);
                 }
                 case NATIVE_COMMIT_START -> {
-                    if (!BETA4_REJOIN && !BETA4_RANDOM) verifyConfirmationClearance(picker());
+                    if (!BETA4_REJOIN && !BETA4_RANDOM && !BETA4_BACK) verifyConfirmationClearance(picker());
                     noGrant("reading the native mouse confirmation card");
                     require(confirmedView.id().equals(picker().selectedEntryIdForTest())
                                     && confirmedState.inspectionToken().equals(picker().stateForTest().inspectionToken()),
@@ -430,7 +508,7 @@ public final class UnyieldingReconnectClient {
                 }
                 case NATIVE_COMMIT_WAIT -> {
                     if (!settled() || !nativeMouseComplete()) return;
-                    require(nativeMouseSequence == 3 && NATIVE_MOUSE_INPUTS.size() == 3,
+                    require(nativeMouseSequence == (BETA4_BACK ? 5 : 3) && NATIVE_MOUSE_INPUTS.size() == (BETA4_BACK ? 5 : 3),
                             "Native scope sent an unexpected number of clicks");
                     RESULT.addProperty("nativeFinalConfirmationSentOnce", true);
                     move(Stage.GRANT_WAIT);
@@ -496,13 +574,21 @@ public final class UnyieldingReconnectClient {
                             && confirmedView.formName().equals(pokemon.getForm().getName()) && confirmedView.level() == pokemon.getLevel()
                             && pokemon.getAspects().containsAll(confirmedView.aspects()), "Grant differs from the visible candidate");
                     require(confirmedState.inspectionToken().equals(pokemon.getUuid().toString()), "Prepared candidate identity was rerolled");
+                    if (BETA4_BACK) {
+                        require(!cancelledState.inspectionToken().equals(pokemon.getUuid().toString())
+                                        && !cancelledView.speciesId().equals(pokemon.getSpecies().getResourceIdentifier().toString()),
+                                "Cancelled Voltorb was granted instead of the replacement Cubone");
+                        RESULT.addProperty("cancelledCandidateNotGranted", true);
+                        RESULT.addProperty("replacementCandidateGrantedExactlyOnce", true);
+                    }
                     JsonObject granted = privateChoice();
                     granted.addProperty("pokemonUuid", pokemon.getUuid().toString());
                     writePrivate("granted.json", granted);
                     verifyGrantedParty(granted);
                     RESULT.addProperty((phase.equals(SCALE3) || COMPACT) && !BETA4_RANDOM ? "namedCandidateGrantedExactlyOnce" : "visibleRandomCandidateGrantedExactlyOnce", true);
-                    capture(BETA4_RANDOM ? "beta4-random-after-confirm.png" : BETA4_REJOIN ? "before-native-disconnect.png" : BETA4_MOUSE ? "beta4-normal-after-confirm.png" : COMPACT ? "compact-after-confirm.png" : phase.equals(SCALE3) ? "scale3-after-confirm.png" : "source-after-confirm.png",
-                            BETA4_RANDOM ? "Native final confirmation closed the picker and granted exactly the visible Random Pokemon once; inspected identity, species, form, aspects and level agree with the actual party"
+                    capture(BETA4_BACK ? "beta4-back-after-confirm.png" : BETA4_RANDOM ? "beta4-random-after-confirm.png" : BETA4_REJOIN ? "before-native-disconnect.png" : BETA4_MOUSE ? "beta4-normal-after-confirm.png" : COMPACT ? "compact-after-confirm.png" : phase.equals(SCALE3) ? "scale3-after-confirm.png" : "source-after-confirm.png",
+                            BETA4_BACK ? "Final native confirmation granted only the replacement inspected Cubone once; cancelled Voltorb is absent and actual client/server party identity matches"
+                                    : BETA4_RANDOM ? "Native final confirmation closed the picker and granted exactly the visible Random Pokemon once; inspected identity, species, form, aspects and level agree with the actual party"
                                     : BETA4_REJOIN ? "Reconnect setup: one normal native confirmation granted the inspected Cubone; same player will disconnect and rejoin this dedicated server"
                                     : BETA4_MOUSE ? "Native mouse final confirmation closed the beta.4 picker and synchronized one exact inspected Cubone level 10"
                                     : COMPACT ? "Normal keyboard confirmation closed the compact picker and synchronized one exact inspected Cubone level 10"
@@ -922,7 +1008,7 @@ public final class UnyieldingReconnectClient {
         input.add("targetBounds", GSON.toJsonTree(target));
         input.addProperty("selectedBefore", screen instanceof PickerScreen picker ? picker.selectedEntryIdForTest() : "none");
         input.addProperty("fullyInsideWindow", true);
-        if ("CONFIRM_CHOICE".equals(action) && !BETA4_REJOIN && !BETA4_RANDOM) {
+        if ("CONFIRM_CHOICE".equals(action) && !BETA4_REJOIN && !BETA4_RANDOM && !BETA4_BACK) {
             int reservedLeft = window.getGuiScaledWidth() - CobblemonClient.INSTANCE.getOverlay().getStarterToast().width();
             require(target.right() < reservedLeft, "Final native click target overlaps the reminder column");
             input.addProperty("outsideNativeReminderColumn", true);
@@ -1105,6 +1191,7 @@ public final class UnyieldingReconnectClient {
     }
 
     private enum Stage {
+        BACK_FIRST_CONFIRM_WAIT, BACK_CANCEL_START, BACK_CANCEL_WAIT, BACK_SELECT_NEW,
         WAIT_JOIN, SETUP_WAIT, STALE_WAIT, OPEN_WAIT, SELECT_ALOLA, ALOLA_WAIT, SELECT_GALAR, GALAR_WAIT,
         SELECT_PALDEA, PALDEA_WAIT, RANDOM_START, RANDOM_WAIT, SAVE_UNCONFIRMED, CONFIRM_OPEN, CONFIRM_PANEL,
         CONFIRM_CANCEL, SCALE3_NAMED_WAIT, SCALE3_CANCEL_SETTLE, COMPACT_NAMED_WAIT, COMPACT_KEY_COMMIT, NATIVE_NAMED_WAIT, NATIVE_CONFIRM_WAIT, NATIVE_COMMIT_START, NATIVE_COMMIT_WAIT, CONFIRM_COMMIT, CONFIRM_REOPEN_WAIT, GRANT_WAIT, POST_REPLAY_START, POST_REPLAY_WAIT, ADMIN_OPEN,

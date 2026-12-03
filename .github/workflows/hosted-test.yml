@@ -9,7 +9,7 @@ on:
         required: true
         default: 'full'
         type: choice
-        options: [full, roster-reconnect, first-pick-scale, confirmation-clearance, compact-choice, compact-clearance, beta4-mouse, beta4-rejoin, beta4-rejoin-receipts, beta4-random]
+        options: [full, roster-reconnect, first-pick-scale, confirmation-clearance, compact-choice, compact-clearance, beta4-mouse, beta4-rejoin, beta4-rejoin-receipts, beta4-random, beta4-back]
 permissions:
   contents: read
   actions: read
@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   verify:
-    if: ${{ !contains(github.event.head_commit.message, '[roster-reconnect]') && !contains(github.event.head_commit.message, '[first-pick-scale]') && !contains(github.event.head_commit.message, '[confirmation-clearance]') && !contains(github.event.head_commit.message, '[compact-choice]') && !contains(github.event.head_commit.message, '[compact-clearance]') && !contains(github.event.head_commit.message, '[beta4-mouse]') && !contains(github.event.head_commit.message, '[beta4-rejoin]') && !contains(github.event.head_commit.message, '[beta4-rejoin-receipts]') && !contains(github.event.head_commit.message, '[beta4-random]') && inputs.scope != 'roster-reconnect' && inputs.scope != 'first-pick-scale' && inputs.scope != 'confirmation-clearance' && inputs.scope != 'compact-choice' && inputs.scope != 'compact-clearance' && inputs.scope != 'beta4-mouse' && inputs.scope != 'beta4-rejoin' && inputs.scope != 'beta4-rejoin-receipts' && inputs.scope != 'beta4-random' }}
+    if: ${{ !contains(github.event.head_commit.message, '[roster-reconnect]') && !contains(github.event.head_commit.message, '[first-pick-scale]') && !contains(github.event.head_commit.message, '[confirmation-clearance]') && !contains(github.event.head_commit.message, '[compact-choice]') && !contains(github.event.head_commit.message, '[compact-clearance]') && !contains(github.event.head_commit.message, '[beta4-mouse]') && !contains(github.event.head_commit.message, '[beta4-rejoin]') && !contains(github.event.head_commit.message, '[beta4-rejoin-receipts]') && !contains(github.event.head_commit.message, '[beta4-random]') && inputs.scope != 'roster-reconnect' && inputs.scope != 'first-pick-scale' && inputs.scope != 'confirmation-clearance' && inputs.scope != 'compact-choice' && inputs.scope != 'compact-clearance' && inputs.scope != 'beta4-mouse' && inputs.scope != 'beta4-rejoin' && inputs.scope != 'beta4-rejoin-receipts' && inputs.scope != 'beta4-random' && !contains(github.event.head_commit.message, '[beta4-back]') && inputs.scope != 'beta4-back' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -762,5 +762,82 @@ jobs:
         with:
           name: easier-starter-beta4-random-evidence-${{ github.sha }}
           path: build/beta4-random-evidence/
+          if-no-files-found: warn
+          retention-days: 30
+
+  beta4-back:
+    if: ${{ contains(github.event.head_commit.message, '[beta4-back]') || inputs.scope == 'beta4-back' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Require exact beta.4 production source, roster and approved dependency pins
+        run: >-
+          git diff --exit-code 490d6ab7a326aba9ec60630cf551bb0deba77008 HEAD --
+          src/main/java src/main/resources build.gradle settings.gradle gradle.properties
+          ':!src/main/java/dev/anya/easierstarter/ci'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.2.1'
+          cache-read-only: false
+      - name: Reuse the exact tested beta.4 JAR
+        uses: actions/download-artifact@v4
+        with:
+          name: easier-starter-compact-clearance-tested-490d6ab7a326aba9ec60630cf551bb0deba77008
+          run-id: 46934861304
+          github-token: ${{ github.token }}
+          path: build/beta4-input
+      - name: Verify candidate fingerprint and original successful receipt
+        shell: python
+        run: |
+          import pathlib, hashlib, json, shutil
+          root=pathlib.Path('build/beta4-input')
+          jars=list(root.rglob('Easier-Cobblemon-Starter-0.1.0-beta.4.jar'))
+          receipts=list(root.rglob('verification.json'))
+          assert len(jars)==len(receipts)==1
+          jar=jars[0]
+          digest=hashlib.sha256(jar.read_bytes()).hexdigest()
+          assert digest=='5a53efab74e81e8abc8cbf30ad76a34c32f1fc0c0369a62bc225bea4309a635b'
+          assert jar.stat().st_size==108683
+          receipt=json.loads(receipts[0].read_text())
+          assert receipt['passed'] is True and receipt['sha256']==digest
+          assert receipt['candidateCommit']=='490d6ab7a326aba9ec60630cf551bb0deba77008'
+          assert receipt['candidateBuildRun']=='46934861304'
+          pathlib.Path('build/libs').mkdir(parents=True,exist_ok=True)
+          shutil.copyfile(jar,pathlib.Path('build/libs')/jar.name)
+          print('Reusing exact beta.4:',digest)
+      - name: Compile excluded CI helpers and prepare launches without rebuilding the JAR
+        run: gradle --no-daemon -PclientProbe classes createClientLaunchScript createServerLaunchScript
+      - name: Prepare the approved virtual display and native mouse driver
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb xdotool libgl1-mesa-dri libxcursor1 libxrandr2 libxi6 libxinerama1 libasound2t64
+      - name: Verify native Back then a different starter confirmation on exact beta.4
+        env:
+          EASIER_STARTER_FIRST_PICK_SCALE: '3'
+          EASIER_STARTER_BETA4_BACK: '1'
+        run: python3 scripts/hosted_reconnect.py
+      - name: Upload unchanged candidate with its native Back and reselection receipt
+        uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: easier-starter-beta4-back-tested-${{ github.sha }}
+          path: |
+            build/libs/*.jar
+            build/beta4-back-evidence/verification.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload one named original native Back and reselection evidence artifact
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: easier-starter-beta4-back-evidence-${{ github.sha }}
+          path: build/beta4-back-evidence/
           if-no-files-found: warn
           retention-days: 30

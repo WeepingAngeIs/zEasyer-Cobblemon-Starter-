@@ -26,13 +26,16 @@ COMPACT_CLEARANCE = os.environ.get("EASIER_STARTER_COMPACT_CLEARANCE") == "1"
 BETA4_MOUSE = os.environ.get("EASIER_STARTER_BETA4_MOUSE") == "1"
 BETA4_REJOIN = os.environ.get("EASIER_STARTER_BETA4_REJOIN") == "1"
 BETA4_RANDOM = os.environ.get("EASIER_STARTER_BETA4_RANDOM") == "1"
-BETA4_NATIVE = BETA4_MOUSE or BETA4_REJOIN or BETA4_RANDOM
+BETA4_BACK = os.environ.get("EASIER_STARTER_BETA4_BACK") == "1"
+BETA4_NATIVE = BETA4_MOUSE or BETA4_REJOIN or BETA4_RANDOM or BETA4_BACK
 if BETA4_NATIVE and (not FOCUSED_SCALE3 or CLEARANCE or COMPACT or COMPACT_CLEARANCE):
     raise SystemExit("Beta.4 native input verification must run alone in the approved fixture.")
 if BETA4_REJOIN and BETA4_MOUSE:
     raise SystemExit("Native rejoin must not repeat the completed mouse layout scope.")
 if BETA4_RANDOM and (BETA4_MOUSE or BETA4_REJOIN):
     raise SystemExit("Native Random must run as its own focused scope.")
+if BETA4_BACK and (BETA4_MOUSE or BETA4_REJOIN or BETA4_RANDOM):
+    raise SystemExit("Native Back and reselection must run as its own focused scope.")
 if COMPACT_CLEARANCE and not COMPACT:
     raise SystemExit("Compact clearance requires the compact fixture.")
 if COMPACT and (FOCUSED_SCALE3 or CLEARANCE):
@@ -45,7 +48,7 @@ server_dir = root / "runs/server"
 client_dir = root / "runs/client"
 server_dir.mkdir(parents=True, exist_ok=True)
 client_dir.mkdir(parents=True, exist_ok=True)
-client_evidence_dir = root / ("build/beta4-random-evidence" if BETA4_RANDOM else "build/beta4-rejoin-evidence" if BETA4_REJOIN else "build/beta4-mouse-evidence" if BETA4_MOUSE else "build/compact-choice-evidence" if COMPACT else "build/confirmation-clearance-evidence" if CLEARANCE else
+client_evidence_dir = root / ("build/beta4-back-evidence" if BETA4_BACK else "build/beta4-random-evidence" if BETA4_RANDOM else "build/beta4-rejoin-evidence" if BETA4_REJOIN else "build/beta4-mouse-evidence" if BETA4_MOUSE else "build/compact-choice-evidence" if COMPACT else "build/confirmation-clearance-evidence" if CLEARANCE else
                               "build/first-pick-scale-evidence" if FOCUSED_SCALE3 else "build/unyielding-reconnect-evidence")
 client_evidence_dir.mkdir(parents=True, exist_ok=True)
 
@@ -224,7 +227,7 @@ else:
     elif COMPACT:
         require(artifact.name == "Easier-Cobblemon-Starter-0.1.0-beta.3.jar", "Compact choice must use exact beta.3")
 require(artifact_hash == EXPECTED_JAR, "Focused verification must use the exact fingerprinted candidate")
-if not (BETA4_REJOIN or BETA4_RANDOM):
+if not (BETA4_REJOIN or BETA4_RANDOM or BETA4_BACK):
     source_path = root / "evidence/source/starters.json"
     require(sha256(source_path) == EXPECTED_SOURCE, "Approved source config bytes changed")
     original = json.loads(source_path.read_text())
@@ -257,7 +260,7 @@ source_report = {
     "defaultBundledPresetUsed": True,
     "scope": "Exact already-approved config from supplied Unyielding 1.0.14/1.0.15 exports; not a read of a live instance or all external pack files"
 }
-if BETA4_REJOIN or BETA4_RANDOM:
+if BETA4_REJOIN or BETA4_RANDOM or BETA4_BACK:
     source_report = {"passed": True, "packagedPresetSha256": preset_hash,
                      "packagedProvenanceSourceSha256": EXPECTED_SOURCE,
                      "cobblemonVersion": "1.8.4+1.21.1", "cobblemonSha512": cobblemon_hash,
@@ -403,6 +406,50 @@ try:
                         and client_report["freshSessionAfterRealReconnect"] is True
                         and client_report["visibleRandomCandidateGrantedExactlyOnce"] is True,
                         "Pre-grant reconnect or source-roster confirmation coverage missing")
+            elif BETA4_BACK:
+                cancelled = client_report["cancelledChoice"]
+                replacement = client_report["namedChoice"]
+                first_region = source["regions"][0]
+                require(cancelled["id"] == "kanto-voltorb" and cancelled["speciesId"] == "cobblemon:voltorb"
+                        and replacement["id"] == "kanto-cubone" and replacement["speciesId"] == "cobblemon:cubone"
+                        and cancelled["regionId"] == replacement["regionId"] == first_region["id"]
+                        and first_region["entries"][0]["id"] == cancelled["id"]
+                        and first_region["entries"][1] == {"id": replacement["id"], "properties": "Cubone level=10"},
+                        "Native Back/reselection did not use the two expected supplied bundled starters")
+                require(all(client_report[key] is True for key in [
+                    "firstNativeConfirmationOpenedWithoutGrant", "nativeBackReturnedToPickerWithoutGrant",
+                    "nativeBackRetainedExactInspectionAndEntry", "nativeReselectionChangedStableEntryAndInspection",
+                    "nativeConfirmOpenedWithoutGrant", "nativeReplacementConfirmationPreservesChoice",
+                    "nativeFinalConfirmationSentOnce", "cancelledCandidateNotGranted",
+                    "replacementCandidateGrantedExactlyOnce", "confirmedCandidateIdentityAndAppearanceMatched"])
+                        and client_report["partyCountAfterBack"] == 0 and client_report["grantAcknowledgmentsAfterBack"] == 0
+                        and client_report["grantAcknowledgments"] == 1 and client_report["errorAcknowledgments"] == 0,
+                        "Native Back or replacement-only one-time grant observation failed")
+                require(server_report["entryId"] == replacement["id"] and server_report["sourceProperties"] == "Cubone level=10"
+                        and server_report["species"] == replacement["speciesId"]
+                        and server_report["form"] == replacement["formName"] == "Normal"
+                        and server_report["level"] == replacement["level"] == 10
+                        and server_report["partyCount"] == 1 and server_report["starterSelected"] is True
+                        and server_report["receiptState"] == "COMMITTED" and server_report["committedReceiptMatchesActualParty"] is True,
+                        "Actual dedicated-server party/receipt does not contain only the replacement Cubone")
+                native = client_report["nativeMouseInputs"]
+                driver = await_json(client_evidence_dir / "native-mouse-driver.json")
+                require([hit["action"] for hit in native] == ["OPEN_FIRST_CONFIRMATION", "CANCEL_BACK", "SELECT_CUBONE", "OPEN_CONFIRMATION", "CONFIRM_CHOICE"]
+                        and [hit["selectedAfter"] for hit in native] == [cancelled["id"], cancelled["id"], replacement["id"], replacement["id"], replacement["id"]]
+                        and driver["passed"] is True and driver["method"] == "X11 XTEST"
+                        and driver["events"] == [hit["nativeReceipt"] for hit in native]
+                        and all(hit["fullyInsideWindow"] is True and hit["nativeReceipt"]["inputType"] == "mouse"
+                                and hit["nativeReceipt"]["pressReleasePairs"] == 1
+                                and hit["nativeReceipt"]["ownedWindowVerified"] is True
+                                and hit["nativeReceipt"]["directScreenInputCall"] is False for hit in native)
+                        and client_report["actualScreenClickHits"] == []
+                        and not any(message["status"] == "random_offer" for message in client_report["messages"]),
+                        "Native Back/reselection input receipts or stable selections disagree")
+                shown = client_report["captures"]
+                require(len(shown) == 4 and all(capture["selectedEntryId"] == cancelled["id"]
+                        and capture["shownDescriptor"] == cancelled for capture in shown[:2])
+                        and shown[2]["selectedEntryId"] == replacement["id"] and shown[2]["shownDescriptor"] == replacement,
+                        "Original captures do not show the cancelled and replacement starters in order")
             elif BETA4_RANDOM:
                 view = client_report["randomResult"]
                 region = next((region for region in source["regions"] if region["id"] == view["regionId"]), None)
@@ -606,7 +653,7 @@ try:
                         "serverProcess": server_report["serverProcess"]})
         print(f"Passed real connection {phase}: actual party count {server_report['partyCount']}; original captures {len(client_report['captures'])}.", flush=True)
     stop_server()
-    require(len(captures) == (3 if COMPACT or BETA4_NATIVE else 4 if FOCUSED_SCALE3 else 11), "Focused original screenshots incomplete")
+    require(len(captures) == (4 if BETA4_BACK else 3 if COMPACT or BETA4_NATIVE else 4 if FOCUSED_SCALE3 else 11), "Focused original screenshots incomplete")
     require([item["connectionOrdinal"] for item in reports] == ([1, 2] if BETA4_REJOIN else [1] if FOCUSED_SCALE3 or COMPACT else [1, 2, 3, 1]), "Real server login sequence changed")
     verification = {
         "passed": True, "file": artifact.name, "sha256": artifact_hash, "bytes": artifact.stat().st_size,
@@ -623,7 +670,27 @@ try:
                    "Software OpenGL and automated screen inputs", "NeoForge development launcher with packaged production JAR and excluded CI helpers",
                    "Abrupt host power loss is not claimed"]
     }
-    if BETA4_RANDOM:
+    if BETA4_BACK:
+        verification.pop("sourceRosterDefaultAndNetworkMappingVerified")
+        verification.update({
+            "scope": "Exact unchanged beta.4: native Back cancels one Voltorb confirmation without granting, then native selection and confirmation grants only a different Cubone",
+            "nativeMouseClickCount": 5, "cancelledEntryId": cancelled["id"], "cancelledSpecies": cancelled["speciesId"],
+            "confirmedEntryId": replacement["id"], "species": replacement["speciesId"],
+            "form": replacement["formName"], "level": replacement["level"], "aspects": replacement["aspects"],
+            "nativeBackReturnedToPickerWithoutGrant": True, "partyCountAfterBack": 0, "grantAcknowledgmentsAfterBack": 0,
+            "nativeReselectionChangedStableEntryAndInspection": True, "cancelledCandidateNotGranted": True,
+            "replacementCandidateGrantedExactlyOnce": True, "grantAcknowledgments": 1, "partyCount": 1,
+            "committedReceiptMatchesActualParty": True, "candidateJarRebuilt": False,
+            "productionSourceUnchangedFromCandidate": True, "unchangedBundledPresetUsed": True,
+            "privateRosterParityClaim": False, "privateRosterParityRerun": False,
+            "originalCaptureFiles": [capture["file"] for capture in captures],
+            "reusedWithoutRerun": "Exact beta.4 Random run 47031599391, normal mouse/layout run 46941464898, compact run 46934861304 and native rejoin runs 46991315359/46992988044 retained. Older Back/Escape evidence remains attributed to its own candidates. No completed matrix, Random, size, overlap, reconnect/restart or private-roster parity scope repeated.",
+            "limits": ["One ordinary native Back and reselection sequence; not an exhaustive cancellation or race matrix",
+                       "Supplied bundled roster only; no private-roster parity claim",
+                       "Actual rendered client and dedicated server with native X11 XTEST input and software OpenGL",
+                       "NeoForge development launcher using the unchanged packaged production JAR and excluded CI helpers; no physical hardware or full-pack claim"],
+        })
+    elif BETA4_RANDOM:
         verification.pop("sourceRosterDefaultAndNetworkMappingVerified")
         verification.update({
             "scope": "One ordinary native Random click followed by Confirm and Confirm choice on exact unchanged beta.4; visible supplied-roster Pokemon granted exactly once",
@@ -728,12 +795,21 @@ try:
                              "postGrantReconnectProtected": True, "cleanServerRestartProtected": True, "actualAdminPreviewReadOnly": True})
     (client_evidence_dir / "verification.json").write_text(json.dumps(verification, indent=2) + "\n")
     manifest = dict(verification, run="https://github.com/WeepingAngeIs/zEasyer-Cobblemon-Starter-/actions/runs/" + os.environ["GITHUB_RUN_ID"],
-                    namedEvidenceArtifact=("easier-starter-beta4-random-evidence-" if BETA4_RANDOM else "easier-starter-beta4-rejoin-evidence-" if BETA4_REJOIN else "easier-starter-beta4-mouse-evidence-" if BETA4_MOUSE else "easier-starter-compact-clearance-evidence-" if COMPACT_CLEARANCE else "easier-starter-compact-choice-evidence-" if COMPACT else "easier-starter-confirmation-clearance-evidence-" if CLEARANCE else
+                    namedEvidenceArtifact=("easier-starter-beta4-back-evidence-" if BETA4_BACK else "easier-starter-beta4-random-evidence-" if BETA4_RANDOM else "easier-starter-beta4-rejoin-evidence-" if BETA4_REJOIN else "easier-starter-beta4-mouse-evidence-" if BETA4_MOUSE else "easier-starter-compact-clearance-evidence-" if COMPACT_CLEARANCE else "easier-starter-compact-choice-evidence-" if COMPACT else "easier-starter-confirmation-clearance-evidence-" if CLEARANCE else
                                            "easier-starter-first-pick-scale-evidence-" if FOCUSED_SCALE3 else "easier-starter-roster-reconnect-evidence-") + os.environ["GITHUB_SHA"],
                     separateVisualDemo=False, syntheticRoster=False, originalCaptures=captures, phases=reports,
                     privacy="Original screenshots and structured results only; private handoff tokens, player/world saves, identity fingerprints and raw logs excluded")
     (client_evidence_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     scenario_description = (
+        ("One actual native Confirm click opens the first supplied Voltorb's warning. Native Back returns "
+         "to the same picker and inspection with zero party Pokemon and no grant acknowledgment. A native "
+         "click then selects the different supplied Cubone. Native Confirm and Confirm choice must grant "
+         "only that replacement inspected identity once, with client/server species, form, aspects, level, "
+         "party count and committed receipt agreeing. No Random or private source comparison is used. "
+         "Four original captures show initial confirmation, the returned picker, replacement confirmation "
+         "and the final one-Cubone party. Exact beta.4 and approved dependency pins are reused unchanged. "
+         "Past successful cases remain at their original runs without reruns.\n\n")
+        if BETA4_BACK else
         ("One native X11 XTEST mouse click presses the existing Random button on the unchanged beta.4 picker. "
          "The actual server returns one eligible prepared candidate. The visible highlighted stable entry, pixel "
          "sprite and model must agree with that offered candidate and with one entry in the approved supplied "
@@ -804,7 +880,8 @@ try:
         "and the same party Pokemon/committed receipt after clean restart.\n\n"
     )
     (client_evidence_dir / "README.txt").write_text(
-        ("EASIER STARTER — EXACT BETA.4 NATIVE RANDOM AND CONFIRM EVIDENCE\n\n" if BETA4_RANDOM else
+        ("EASIER STARTER — EXACT BETA.4 NATIVE BACK AND RESELECTION EVIDENCE\n\n" if BETA4_BACK else
+         "EASIER STARTER — EXACT BETA.4 NATIVE RANDOM AND CONFIRM EVIDENCE\n\n" if BETA4_RANDOM else
          "EASIER STARTER — EXACT BETA.4 NATIVE DISCONNECT AND REJOIN EVIDENCE\n\n" if BETA4_REJOIN else
          "EASIER STARTER — EXACT BETA.4 NORMAL NATIVE MOUSE EVIDENCE\n\n" if BETA4_MOUSE else
          "EASIER STARTER — NORMAL COMPACT KEYBOARD CHOICE EVIDENCE\n\n" if COMPACT else
@@ -821,7 +898,8 @@ try:
         + "\n".join(capture["file"] + " — " + capture["scenario"] for capture in captures) + "\n")
     artifact_audit["verifiedRealClientConnections"] = len(reports)
     artifact_audit["verifiedServerProcesses"] = server_processes
-    print("Exact beta.4 native Random/Confirm passed: visible supplied-roster candidate and actual granted Pokemon match; exactly one grant, original captures recorded." if BETA4_RANDOM else
+    print("Exact beta.4 native Back/reselection passed: cancellation granted nothing; only the different inspected Cubone was granted once; original captures recorded." if BETA4_BACK else
+          "Exact beta.4 native Random/Confirm passed: visible supplied-roster candidate and actual granted Pokemon match; exactly one grant, original captures recorded." if BETA4_RANDOM else
           "Exact beta.4 native disconnect/rejoin passed: same identity, one retained starter, no second claim UI; original captures recorded." if BETA4_REJOIN else
           "Exact beta.4 normal native mouse choice passed; original UI captures require visual review." if BETA4_MOUSE else
           "Compact beta.4 keyboard/grant assertions passed; original confirmation screenshot requires visual review." if COMPACT_CLEARANCE else
