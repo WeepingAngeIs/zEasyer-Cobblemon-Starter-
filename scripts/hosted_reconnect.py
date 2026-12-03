@@ -25,11 +25,14 @@ COMPACT = os.environ.get("EASIER_STARTER_COMPACT_CHOICE") == "1"
 COMPACT_CLEARANCE = os.environ.get("EASIER_STARTER_COMPACT_CLEARANCE") == "1"
 BETA4_MOUSE = os.environ.get("EASIER_STARTER_BETA4_MOUSE") == "1"
 BETA4_REJOIN = os.environ.get("EASIER_STARTER_BETA4_REJOIN") == "1"
-BETA4_NATIVE = BETA4_MOUSE or BETA4_REJOIN
+BETA4_RANDOM = os.environ.get("EASIER_STARTER_BETA4_RANDOM") == "1"
+BETA4_NATIVE = BETA4_MOUSE or BETA4_REJOIN or BETA4_RANDOM
 if BETA4_NATIVE and (not FOCUSED_SCALE3 or CLEARANCE or COMPACT or COMPACT_CLEARANCE):
     raise SystemExit("Beta.4 native input verification must run alone in the approved fixture.")
 if BETA4_REJOIN and BETA4_MOUSE:
     raise SystemExit("Native rejoin must not repeat the completed mouse layout scope.")
+if BETA4_RANDOM and (BETA4_MOUSE or BETA4_REJOIN):
+    raise SystemExit("Native Random must run as its own focused scope.")
 if COMPACT_CLEARANCE and not COMPACT:
     raise SystemExit("Compact clearance requires the compact fixture.")
 if COMPACT and (FOCUSED_SCALE3 or CLEARANCE):
@@ -42,7 +45,7 @@ server_dir = root / "runs/server"
 client_dir = root / "runs/client"
 server_dir.mkdir(parents=True, exist_ok=True)
 client_dir.mkdir(parents=True, exist_ok=True)
-client_evidence_dir = root / ("build/beta4-rejoin-evidence" if BETA4_REJOIN else "build/beta4-mouse-evidence" if BETA4_MOUSE else "build/compact-choice-evidence" if COMPACT else "build/confirmation-clearance-evidence" if CLEARANCE else
+client_evidence_dir = root / ("build/beta4-random-evidence" if BETA4_RANDOM else "build/beta4-rejoin-evidence" if BETA4_REJOIN else "build/beta4-mouse-evidence" if BETA4_MOUSE else "build/compact-choice-evidence" if COMPACT else "build/confirmation-clearance-evidence" if CLEARANCE else
                               "build/first-pick-scale-evidence" if FOCUSED_SCALE3 else "build/unyielding-reconnect-evidence")
 client_evidence_dir.mkdir(parents=True, exist_ok=True)
 
@@ -221,7 +224,7 @@ else:
     elif COMPACT:
         require(artifact.name == "Easier-Cobblemon-Starter-0.1.0-beta.3.jar", "Compact choice must use exact beta.3")
 require(artifact_hash == EXPECTED_JAR, "Focused verification must use the exact fingerprinted candidate")
-if not BETA4_REJOIN:
+if not (BETA4_REJOIN or BETA4_RANDOM):
     source_path = root / "evidence/source/starters.json"
     require(sha256(source_path) == EXPECTED_SOURCE, "Approved source config bytes changed")
     original = json.loads(source_path.read_text())
@@ -254,7 +257,7 @@ source_report = {
     "defaultBundledPresetUsed": True,
     "scope": "Exact already-approved config from supplied Unyielding 1.0.14/1.0.15 exports; not a read of a live instance or all external pack files"
 }
-if BETA4_REJOIN:
+if BETA4_REJOIN or BETA4_RANDOM:
     source_report = {"passed": True, "packagedPresetSha256": preset_hash,
                      "packagedProvenanceSourceSha256": EXPECTED_SOURCE,
                      "cobblemonVersion": "1.8.4+1.21.1", "cobblemonSha512": cobblemon_hash,
@@ -400,6 +403,46 @@ try:
                         and client_report["freshSessionAfterRealReconnect"] is True
                         and client_report["visibleRandomCandidateGrantedExactlyOnce"] is True,
                         "Pre-grant reconnect or source-roster confirmation coverage missing")
+            elif BETA4_RANDOM:
+                view = client_report["randomResult"]
+                region = next((region for region in source["regions"] if region["id"] == view["regionId"]), None)
+                entry = next((entry for entry in region["entries"] if entry["id"] == view["id"]), None) if region else None
+                require(entry is not None and client_report["randomResultBelongsToSuppliedBundledRoster"] is True
+                        and client_report["randomSourceProperties"] == entry["properties"]
+                        and client_report["privateRosterParityClaim"] is False,
+                        "Visible Random choice does not belong to the unchanged supplied bundled roster")
+                require(client_report["nativeRandomOfferCount"] == 1
+                        and client_report["nativeRandomResultMatchesServerOffer"] is True
+                        and client_report["randomResultShownWithoutGrant"] is True
+                        and client_report["nativeConfirmOpenedWithoutGrant"] is True
+                        and client_report["nativeRandomConfirmationPreservesVisibleChoice"] is True
+                        and client_report["nativeFinalConfirmationSentOnce"] is True
+                        and client_report["visibleRandomCandidateGrantedExactlyOnce"] is True
+                        and client_report["confirmedCandidateIdentityAndAppearanceMatched"] is True
+                        and client_report["grantAcknowledgments"] == 1 and client_report["errorAcknowledgments"] == 0,
+                        "One native Random/Confirm path did not grant exactly its visible inspected Pokemon")
+                require(server_report["entryId"] == view["id"] and server_report["sourceProperties"] == entry["properties"]
+                        and server_report["species"] == view["speciesId"] and server_report["form"] == view["formName"]
+                        and server_report["level"] == view["level"] and server_report["partyCount"] == 1
+                        and server_report["starterSelected"] is True and server_report["receiptState"] == "COMMITTED"
+                        and server_report["committedReceiptMatchesActualParty"] is True,
+                        "Actual server grant differs from the visible source-roster Random choice")
+                native = client_report["nativeMouseInputs"]
+                driver = await_json(client_evidence_dir / "native-mouse-driver.json")
+                require([hit["action"] for hit in native] == ["RANDOM_PICK", "OPEN_CONFIRMATION", "CONFIRM_CHOICE"]
+                        and driver["passed"] is True and driver["method"] == "X11 XTEST"
+                        and driver["events"] == [hit["nativeReceipt"] for hit in native]
+                        and all(hit["selectedAfter"] == view["id"] and hit["fullyInsideWindow"] is True
+                                and hit["nativeReceipt"]["inputType"] == "mouse"
+                                and hit["nativeReceipt"]["pressReleasePairs"] == 1
+                                and hit["nativeReceipt"]["ownedWindowVerified"] is True
+                                and hit["nativeReceipt"]["directScreenInputCall"] is False for hit in native)
+                        and sum(message["status"] == "random_offer" for message in client_report["messages"]) == 1,
+                        "Native Random input receipts, selected result or offer count differ")
+                shown = client_report["captures"][:2]
+                require(len(shown) == 2 and all(capture["selectedEntryId"] == view["id"]
+                        and capture["shownDescriptor"] == view for capture in shown),
+                        "Random result and confirmation captures do not show the same inspected Pokemon")
             elif BETA4_REJOIN:
                 first_path = client_evidence_dir / "server-beta4-grant.json"
                 first = await_json(first_path)
@@ -580,7 +623,26 @@ try:
                    "Software OpenGL and automated screen inputs", "NeoForge development launcher with packaged production JAR and excluded CI helpers",
                    "Abrupt host power loss is not claimed"]
     }
-    if BETA4_REJOIN:
+    if BETA4_RANDOM:
+        verification.pop("sourceRosterDefaultAndNetworkMappingVerified")
+        verification.update({
+            "scope": "One ordinary native Random click followed by Confirm and Confirm choice on exact unchanged beta.4; visible supplied-roster Pokemon granted exactly once",
+            "nativeRandomClicks": 1, "nativeMouseClickCount": 3,
+            "randomResultBelongsToSuppliedBundledRoster": True,
+            "confirmedEntryId": view["id"], "regionId": view["regionId"], "sourceProperties": entry["properties"],
+            "species": view["speciesId"], "form": view["formName"], "level": view["level"], "aspects": view["aspects"],
+            "visibleRandomInspectionAndGrantedIdentityMatch": True, "grantAcknowledgments": 1, "partyCount": 1,
+            "committedReceiptMatchesActualParty": True, "nativeRandomOfferCount": 1,
+            "candidateJarRebuilt": False, "productionSourceUnchangedFromCandidate": True,
+            "unchangedBundledPresetUsed": True, "privateRosterParityClaim": False, "privateRosterParityRerun": False,
+            "originalCaptureFiles": [capture["file"] for capture in captures],
+            "reusedWithoutRerun": "Exact beta.4 normal mouse/layout run 46941464898, compact run 46934861304, native rejoin rendered run 46991315359 and receipt run 46992988044 retained. Older beta.2 Random/source/restart evidence remains attributed to its own run. No size, overlap, reconnect/restart, broad matrix or private-roster parity scope rerun.",
+            "limits": ["One ordinary Random outcome, not a distribution or all-roster sampling test",
+                       "Approved supplied bundled preset; no private-roster parity claim",
+                       "Actual rendered client and dedicated server with native X11 XTEST input and software OpenGL",
+                       "NeoForge development launcher using the exact packaged production JAR and excluded CI helpers; no physical hardware or full-pack claim"],
+        })
+    elif BETA4_REJOIN:
         verification.pop("sourceRosterDefaultAndNetworkMappingVerified")
         verification.update({
             "scope": "Exact unchanged beta.4: normal native starter confirmation, native Disconnect and Direct Connection rejoin with the same identity on the same dedicated server",
@@ -666,12 +728,22 @@ try:
                              "postGrantReconnectProtected": True, "cleanServerRestartProtected": True, "actualAdminPreviewReadOnly": True})
     (client_evidence_dir / "verification.json").write_text(json.dumps(verification, indent=2) + "\n")
     manifest = dict(verification, run="https://github.com/WeepingAngeIs/zEasyer-Cobblemon-Starter-/actions/runs/" + os.environ["GITHUB_RUN_ID"],
-                    namedEvidenceArtifact=("easier-starter-beta4-rejoin-evidence-" if BETA4_REJOIN else "easier-starter-beta4-mouse-evidence-" if BETA4_MOUSE else "easier-starter-compact-clearance-evidence-" if COMPACT_CLEARANCE else "easier-starter-compact-choice-evidence-" if COMPACT else "easier-starter-confirmation-clearance-evidence-" if CLEARANCE else
+                    namedEvidenceArtifact=("easier-starter-beta4-random-evidence-" if BETA4_RANDOM else "easier-starter-beta4-rejoin-evidence-" if BETA4_REJOIN else "easier-starter-beta4-mouse-evidence-" if BETA4_MOUSE else "easier-starter-compact-clearance-evidence-" if COMPACT_CLEARANCE else "easier-starter-compact-choice-evidence-" if COMPACT else "easier-starter-confirmation-clearance-evidence-" if CLEARANCE else
                                            "easier-starter-first-pick-scale-evidence-" if FOCUSED_SCALE3 else "easier-starter-roster-reconnect-evidence-") + os.environ["GITHUB_SHA"],
                     separateVisualDemo=False, syntheticRoster=False, originalCaptures=captures, phases=reports,
                     privacy="Original screenshots and structured results only; private handoff tokens, player/world saves, identity fingerprints and raw logs excluded")
     (client_evidence_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     scenario_description = (
+        ("One native X11 XTEST mouse click presses the existing Random button on the unchanged beta.4 picker. "
+         "The actual server returns one eligible prepared candidate. The visible highlighted stable entry, pixel "
+         "sprite and model must agree with that offered candidate and with one entry in the approved supplied "
+         "bundled preset. Native Confirm shows the same candidate without granting; native Confirm choice grants "
+         "exactly that Pokemon once. The private inspected/granted identity and actual client/server Pokemon "
+         "fingerprints must agree, alongside species, form, aspects, level, party count 1 and the committed receipt. "
+         "Three original captures show the Random result, confirmation and granted party. This is one ordinary "
+         "outcome, not distribution testing. No source config is reread and no private-roster parity is claimed. "
+         "Existing mouse/layout, compact, reconnect, restart and headless evidence remains at its original runs.\n\n")
+        if BETA4_RANDOM else
         ("The unchanged exact beta.4 JAR makes one normal native Cubone grant, then the same actual client process "
          "uses native Escape, Disconnect, Direct Connection, address typing and Join Server controls. "
          "The dedicated server stays running and records exactly two logins with the same disposable player identity. "
@@ -732,7 +804,8 @@ try:
         "and the same party Pokemon/committed receipt after clean restart.\n\n"
     )
     (client_evidence_dir / "README.txt").write_text(
-        ("EASIER STARTER — EXACT BETA.4 NATIVE DISCONNECT AND REJOIN EVIDENCE\n\n" if BETA4_REJOIN else
+        ("EASIER STARTER — EXACT BETA.4 NATIVE RANDOM AND CONFIRM EVIDENCE\n\n" if BETA4_RANDOM else
+         "EASIER STARTER — EXACT BETA.4 NATIVE DISCONNECT AND REJOIN EVIDENCE\n\n" if BETA4_REJOIN else
          "EASIER STARTER — EXACT BETA.4 NORMAL NATIVE MOUSE EVIDENCE\n\n" if BETA4_MOUSE else
          "EASIER STARTER — NORMAL COMPACT KEYBOARD CHOICE EVIDENCE\n\n" if COMPACT else
          "EASIER STARTER — CONFIRMATION CLEARANCE / GUI SCALE 3 EVIDENCE\n\n" if CLEARANCE else
@@ -748,7 +821,8 @@ try:
         + "\n".join(capture["file"] + " — " + capture["scenario"] for capture in captures) + "\n")
     artifact_audit["verifiedRealClientConnections"] = len(reports)
     artifact_audit["verifiedServerProcesses"] = server_processes
-    print("Exact beta.4 native disconnect/rejoin passed: same identity, one retained starter, no second claim UI; original captures recorded." if BETA4_REJOIN else
+    print("Exact beta.4 native Random/Confirm passed: visible supplied-roster candidate and actual granted Pokemon match; exactly one grant, original captures recorded." if BETA4_RANDOM else
+          "Exact beta.4 native disconnect/rejoin passed: same identity, one retained starter, no second claim UI; original captures recorded." if BETA4_REJOIN else
           "Exact beta.4 normal native mouse choice passed; original UI captures require visual review." if BETA4_MOUSE else
           "Compact beta.4 keyboard/grant assertions passed; original confirmation screenshot requires visual review." if COMPACT_CLEARANCE else
           "Normal compact keyboard starter choice passed on the unchanged beta.3 JAR." if COMPACT else

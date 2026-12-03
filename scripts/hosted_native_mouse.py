@@ -12,14 +12,17 @@ import sys
 import time
 
 rejoin = os.environ.get("EASIER_STARTER_BETA4_REJOIN") == "1"
-if os.environ.get("GITHUB_ACTIONS") != "true" or not (rejoin or os.environ.get("EASIER_STARTER_BETA4_MOUSE") == "1"):
+random_scope = os.environ.get("EASIER_STARTER_BETA4_RANDOM") == "1"
+if random_scope and (rejoin or os.environ.get("EASIER_STARTER_BETA4_MOUSE") == "1"):
+    raise SystemExit("Native Random must run alone.")
+if os.environ.get("GITHUB_ACTIONS") != "true" or not (rejoin or random_scope or os.environ.get("EASIER_STARTER_BETA4_MOUSE") == "1"):
     raise SystemExit("Native mouse verification is restricted to the approved hosted scope.")
 if len(sys.argv) != 2 or not os.environ.get("DISPLAY"):
     raise SystemExit("Expected one packaged client launch inside Xvfb.")
 
 private = Path(os.environ["EASIER_STARTER_RECONNECT_PRIVATE"])
 evidence = Path(os.environ["EASIER_STARTER_RECONNECT_EVIDENCE"])
-actions = ["SELECT_CUBONE", "OPEN_CONFIRMATION", "CONFIRM_CHOICE"]
+actions = ["RANDOM_PICK" if random_scope else "SELECT_CUBONE", "OPEN_CONFIRMATION", "CONFIRM_CHOICE"]
 if rejoin:
     actions += ["OPEN_PAUSE", "DISCONNECT", "DIRECT_CONNECT", "FILL_SERVER_ADDRESS", "JOIN_SERVER"]
 records = []

@@ -55,7 +55,10 @@ public final class UnyieldingReconnectClient {
     private static final boolean COMPACT_CLEARANCE = "1".equals(System.getenv("EASIER_STARTER_COMPACT_CLEARANCE"));
     private static final boolean BETA4_MOUSE = "1".equals(System.getenv("EASIER_STARTER_BETA4_MOUSE"));
     private static final boolean BETA4_REJOIN = "1".equals(System.getenv("EASIER_STARTER_BETA4_REJOIN"));
-    private static final boolean BETA4_NATIVE = BETA4_MOUSE || BETA4_REJOIN;
+    private static final boolean BETA4_RANDOM = "1".equals(System.getenv("EASIER_STARTER_BETA4_RANDOM"));
+    private static final boolean BETA4_NATIVE = BETA4_MOUSE || BETA4_REJOIN || BETA4_RANDOM;
+    private static PickerState nativeRandomOffer;
+    private static int nativeRandomOffers;
     private static int nativeMouseSequence;
     private static JsonObject nativeMousePending;
     private static boolean nativeRejoinRequested;
@@ -93,11 +96,14 @@ public final class UnyieldingReconnectClient {
         require(!BETA4_NATIVE || phase.equals(SCALE3) && !COMPACT && !CLEARANCE,
                 "Beta.4 native input scope must run alone in the existing fixture");
         require(!BETA4_REJOIN || !BETA4_MOUSE, "Native rejoin must not repeat the mouse layout scope");
+        require(!BETA4_RANDOM || !BETA4_REJOIN && !BETA4_MOUSE, "Native Random must run as its own focused scope");
         output = Path.of(System.getenv("EASIER_STARTER_RECONNECT_EVIDENCE")).resolve(phase);
         privateState = Path.of(System.getenv("EASIER_STARTER_RECONNECT_PRIVATE"));
         startedNanos = System.nanoTime();
         RESULT.addProperty("phase", phase);
-        RESULT.addProperty("scope", BETA4_REJOIN
+        RESULT.addProperty("scope", BETA4_RANDOM
+                ? "Exact unchanged beta.4; one ordinary native Random click, visible offered starter, Confirm and Confirm choice; same inspected Pokemon granted once from the supplied bundled roster"
+                : BETA4_REJOIN
                 ? "Exact unchanged beta.4; one normal native starter grant, native Disconnect and Direct Connection rejoin in the same client process and dedicated server; preserve one starter with no second claim UI"
                 : BETA4_MOUSE
                 ? "Unchanged packaged beta.4; actual 1280x720 GUI-scale-3 client and dedicated server; native X11 XTEST mouse selection, opening confirmation, and final confirmation"
@@ -132,6 +138,10 @@ public final class UnyieldingReconnectClient {
                 if ("success".equals(state.status())) successes++;
                 if (BETA4_REJOIN && nativeRejoinRequested && List.of("offer", "refresh", "random_offer").contains(state.status()))
                     offersAfterRejoin++;
+                if (BETA4_RANDOM && "random_offer".equals(state.status())) {
+                    nativeRandomOffers++;
+                    nativeRandomOffer = state;
+                }
             }
             receiver.accept(state);
         };
@@ -201,10 +211,13 @@ public final class UnyieldingReconnectClient {
                 }
                 case OPEN_WAIT -> {
                     if (!settled() || !(minecraft.screen instanceof PickerScreen screen) || !ready(screen)) return;
-                    if (!BETA4_REJOIN) verifyRoster(screen);
+                    if (!BETA4_REJOIN && !BETA4_RANDOM) verifyRoster(screen);
                     require(!screen.stateForTest().preview(), "Expected eligible player session");
                     noGrant("browsing the exact source roster");
-                    if (BETA4_NATIVE) {
+                    if (BETA4_RANDOM) {
+                        queueNativeButton(screen, "RANDOM_PICK", "Random");
+                        move(Stage.RANDOM_WAIT);
+                    } else if (BETA4_NATIVE) {
                         require("kanto-voltorb".equals(screen.selectedEntryIdForTest()), "Source first entry changed");
                         require("kanto-cubone".equals(expectedRoster.regions().getFirst().entries().get(1).id())
                                         && "Cubone level=10".equals(expectedRoster.regions().getFirst().entries().get(1).properties()),
@@ -314,8 +327,9 @@ public final class UnyieldingReconnectClient {
                 }
                 case RANDOM_WAIT -> {
                     PickerScreen screen = picker();
-                    if (!settled() || !"random_offer".equals(screen.stateForTest().status()) || !ready(screen)) return;
-                    verifyRoster(screen);
+                    if (!settled() || !"random_offer".equals(screen.stateForTest().status()) || !ready(screen)
+                            || BETA4_RANDOM && !nativeMouseComplete()) return;
+                    if (!BETA4_RANDOM) verifyRoster(screen);
                     confirmedState = screen.stateForTest();
                     confirmedView = confirmedState.entries().get(screen.selectedEntryIdForTest());
                     require(confirmedView.id().equals(confirmedState.suggestedEntryId()), "Random did not reveal its selected entry");
@@ -324,7 +338,27 @@ public final class UnyieldingReconnectClient {
                     noGrant("showing the full-roster Random result");
                     RESULT.add("randomResult", GSON.toJsonTree(confirmedView));
                     RESULT.addProperty("randomResultShownWithoutGrant", true);
-                    capture("source-random-result.png", "Random reveals one candidate from the exact 153-entry source roster before any grant",
+                    if (BETA4_RANDOM) {
+                        require(nativeRandomOffers == 1 && nativeRandomOffer != null
+                                        && nativeRandomOffer.suggestedEntryId().equals(confirmedView.id())
+                                        && nativeRandomOffer.inspectionToken().equals(confirmedState.inspectionToken())
+                                        && screen.modelViewForTest().equals(confirmedView)
+                                        && Boolean.TRUE.equals(field(screen, "randomResult")),
+                                "Native Random offer, selected stable ID, visible model and prepared candidate disagree");
+                        var region = expectedRoster.regions().stream().filter(candidate -> candidate.id().equals(confirmedView.regionId()))
+                                .findFirst().orElseThrow();
+                        var entry = region.entries().stream().filter(candidate -> candidate.id().equals(confirmedView.id()))
+                                .findFirst().orElseThrow();
+                        RESULT.addProperty("nativeRandomOfferCount", nativeRandomOffers);
+                        RESULT.addProperty("nativeRandomResultMatchesServerOffer", true);
+                        RESULT.addProperty("randomResultBelongsToSuppliedBundledRoster", true);
+                        RESULT.addProperty("randomSourceProperties", entry.properties());
+                        RESULT.addProperty("privateRosterParityClaim", false);
+                        RESULT.addProperty("selectionMethod", "Native X11 XTEST clicks: Random, Confirm, Confirm choice; no direct screen/button callbacks");
+                    }
+                    capture(BETA4_RANDOM ? "beta4-random-result.png" : "source-random-result.png",
+                            BETA4_RANDOM ? "One native Random click reveals the server-prepared starter from the supplied bundled roster; highlighted sprite/model and selected stable ID agree; zero grants"
+                                    : "Random reveals one candidate from the exact 153-entry source roster before any grant",
                             phase.equals("before-pick") ? Stage.SAVE_UNCONFIRMED : Stage.CONFIRM_OPEN, true);
                 }
                 case SAVE_UNCONFIRMED -> {
@@ -361,6 +395,15 @@ public final class UnyieldingReconnectClient {
                 }
                 case CONFIRM_PANEL -> {
                     if (!settled()) return;
+                    if (BETA4_RANDOM) {
+                        require(confirmedView.id().equals(picker().selectedEntryIdForTest())
+                                        && confirmedState.inspectionToken().equals(picker().stateForTest().inspectionToken()),
+                                "Native Confirm changed the visible Random result");
+                        noGrant("showing confirmation of the native Random result");
+                        RESULT.addProperty("nativeRandomConfirmationPreservesVisibleChoice", true);
+                        capture("beta4-random-confirmation.png", "Native Confirm shows the same Random starter before the final Confirm choice click; no Pokemon has been granted", Stage.NATIVE_COMMIT_START, true);
+                        return;
+                    }
                     if (BETA4_REJOIN) {
                         move(Stage.NATIVE_COMMIT_START);
                         return;
@@ -377,7 +420,7 @@ public final class UnyieldingReconnectClient {
                                     : "Explicit confirmation of the source-roster Random result after a real reconnect", COMPACT ? Stage.COMPACT_KEY_COMMIT : Stage.CONFIRM_CANCEL, true);
                 }
                 case NATIVE_COMMIT_START -> {
-                    if (!BETA4_REJOIN) verifyConfirmationClearance(picker());
+                    if (!BETA4_REJOIN && !BETA4_RANDOM) verifyConfirmationClearance(picker());
                     noGrant("reading the native mouse confirmation card");
                     require(confirmedView.id().equals(picker().selectedEntryIdForTest())
                                     && confirmedState.inspectionToken().equals(picker().stateForTest().inspectionToken()),
@@ -457,9 +500,10 @@ public final class UnyieldingReconnectClient {
                     granted.addProperty("pokemonUuid", pokemon.getUuid().toString());
                     writePrivate("granted.json", granted);
                     verifyGrantedParty(granted);
-                    RESULT.addProperty(phase.equals(SCALE3) || COMPACT ? "namedCandidateGrantedExactlyOnce" : "visibleRandomCandidateGrantedExactlyOnce", true);
-                    capture(BETA4_REJOIN ? "before-native-disconnect.png" : BETA4_MOUSE ? "beta4-normal-after-confirm.png" : COMPACT ? "compact-after-confirm.png" : phase.equals(SCALE3) ? "scale3-after-confirm.png" : "source-after-confirm.png",
-                            BETA4_REJOIN ? "Reconnect setup: one normal native confirmation granted the inspected Cubone; same player will disconnect and rejoin this dedicated server"
+                    RESULT.addProperty((phase.equals(SCALE3) || COMPACT) && !BETA4_RANDOM ? "namedCandidateGrantedExactlyOnce" : "visibleRandomCandidateGrantedExactlyOnce", true);
+                    capture(BETA4_RANDOM ? "beta4-random-after-confirm.png" : BETA4_REJOIN ? "before-native-disconnect.png" : BETA4_MOUSE ? "beta4-normal-after-confirm.png" : COMPACT ? "compact-after-confirm.png" : phase.equals(SCALE3) ? "scale3-after-confirm.png" : "source-after-confirm.png",
+                            BETA4_RANDOM ? "Native final confirmation closed the picker and granted exactly the visible Random Pokemon once; inspected identity, species, form, aspects and level agree with the actual party"
+                                    : BETA4_REJOIN ? "Reconnect setup: one normal native confirmation granted the inspected Cubone; same player will disconnect and rejoin this dedicated server"
                                     : BETA4_MOUSE ? "Native mouse final confirmation closed the beta.4 picker and synchronized one exact inspected Cubone level 10"
                                     : COMPACT ? "Normal keyboard confirmation closed the compact picker and synchronized one exact inspected Cubone level 10"
                                     : phase.equals(SCALE3) ? "Reopened confirmation granted the same Hisuian Zorua once at GUI scale 3; picker closed and party synchronized"
@@ -878,7 +922,7 @@ public final class UnyieldingReconnectClient {
         input.add("targetBounds", GSON.toJsonTree(target));
         input.addProperty("selectedBefore", screen instanceof PickerScreen picker ? picker.selectedEntryIdForTest() : "none");
         input.addProperty("fullyInsideWindow", true);
-        if ("CONFIRM_CHOICE".equals(action) && !BETA4_REJOIN) {
+        if ("CONFIRM_CHOICE".equals(action) && !BETA4_REJOIN && !BETA4_RANDOM) {
             int reservedLeft = window.getGuiScaledWidth() - CobblemonClient.INSTANCE.getOverlay().getStarterToast().width();
             require(target.right() < reservedLeft, "Final native click target overlaps the reminder column");
             input.addProperty("outsideNativeReminderColumn", true);
